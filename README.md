@@ -1,12 +1,12 @@
 # EnReview Dashboard
 
-A single-file web app for reviewing historic properties (buildings, bridges, cemeteries, National Register sites/districts) near a project location in Indiana. It pulls live data from DHPA and INDOT GIS services and helps you build a reviewed property list for a project letter.
+A single-file web app for reviewing historic properties (buildings, bridges, cemeteries, National Register sites/districts) near a project location in Indiana. It pulls live data from DNR and INDOT GIS services and helps you build a reviewed property list.
 
 **Live app: [enreviewtool.pages.dev](https://enreviewtool.pages.dev/)**
 
 **Use `index.html` — that is the current version.** See [Which file do I open?](#which-file-do-i-open) below.
 
-> **For personal / educational use only.** This is an independent hobby project, not an official DHPA, INDOT, or state of Indiana tool. It is not affiliated with or endorsed by those agencies. Data is pulled live from public GIS services "as-is" with no guarantee of accuracy or completeness — always verify findings against official sources before relying on them for a real project submission. See [LICENSE](LICENSE) for the MIT license terms (no warranty).
+> **For personal / educational use only.** This is an independent hobby project, not an official DNR, INDOT, or state of Indiana tool. It is not affiliated with or endorsed by those agencies. Data is pulled live from public GIS services "as-is" with no guarantee of accuracy or completeness — always verify findings against official sources before relying on them for a real project submission. See [LICENSE](LICENSE) for the MIT license terms (no warranty).
 
 ## Quick start
 
@@ -62,7 +62,7 @@ Every property found in your buffer shows as a card with:
 - **Add Data** — fill in an address or listed date if the source record is missing one, used when building the export list
 
 ### 5. Export
-Click **📤 Export** to build a letter-ready list. Results are grouped into collapsible categories — Outstanding, Notable, Determined NRHP Eligible, NR Sites, NR Districts, and Select Bridges start expanded and checked by default; Contributing, Non-Contributing, Demolished, Other, Non-Select Bridges, and Cemeteries start collapsed and unchecked, but everything found in the buffer stays selectable. Click a category header to expand/collapse it, edit names/addresses inline as needed, then **Copy to Clipboard** to paste into a project letter.
+Click **📤 Export** to build a letter-ready list. Results are grouped into collapsible categories — Outstanding, Notable, Determined NRHP Eligible, NR Sites, NR Districts, and Select Bridges start expanded and checked by default; Contributing, Non-Contributing, Demolished, Other, Non-Select Bridges, and Cemeteries start collapsed and unchecked, but everything found in the buffer stays selectable. Click a category header to expand/collapse it, edit names/addresses inline as needed, then **Copy to Clipboard** and paste.
 
 County Survey points that fall inside an NR Historic District are left out of the export entirely (same reasoning as the **In Historic District** toggle above, but always applied here regardless of that toggle's state) — the district listing already covers them.
 
