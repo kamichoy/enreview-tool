@@ -154,6 +154,7 @@
   .done-checkbox { width: 17px; height: 17px; cursor: pointer; accent-color: #198754; }
   .check-btn { background: var(--primary); color: white; border: none; padding: 5px 11px; border-radius: 5px; cursor: pointer; font-weight: 700; font-size: 0.82em; }
   .check-btn:hover { background: var(--primary-dark); }
+  .check-btn-group { display: flex; gap: 6px; flex-wrap: wrap; }
   .rating-badge { padding: 3px 8px; border-radius: 12px; font-size: 0.78em; font-weight: 700; color: white; border: 1px solid rgba(0,0,0,0.1); }
   .district-tag { background: var(--accent-purple); color: white; padding: 2px 7px; border-radius: 4px; font-size: 0.78em; font-weight: 600; }
   .info-panel { background: #f8f9fa; border: 1px solid var(--border); border-radius: 6px; padding: 6px 8px; font-size: 0.75em; margin-bottom: 6px; }
@@ -760,8 +761,10 @@ const Utility = {
     if (!filled.length) return '';
     return `<div class="info-panel">${filled.map(([label, v]) => `<div class="info-panel-row"><span class="label">${Utility.escapeHtml(label)}</span><span class="value">${Utility.escapeHtml(String(v))}</span></div>`).join('')}</div>`;
   },
-  openPropertyTabs(url, lat, lon) {
+  openShaardTab(url) {
     if (url) window.open(url, '_blank');
+  },
+  openStreetView(lat, lon) {
     window.open('https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=' + lat + ',' + lon, '_blank');
   },
   debounce(fn, ms) {
@@ -1426,7 +1429,7 @@ const Buffer = {
       // (Markers.highlight/select) thickens the outline rather than ringing a dot.
       const baseStyle = { color: '#333', fillColor: '#9af0e9', fillOpacity: 0.3, weight: 1.5 };
       const boundary = L.geoJSON(f, { interactive: true, style: baseStyle })
-        .bindPopup(`<div style="font-size:13px;"><strong>${Utility.escapeHtml(shaard)}</strong><br>${Utility.escapeHtml(name)}<br><br><button class="check-btn" style="padding:4px 8px; font-size:11px;" onclick="Utility.openPropertyTabs('${Utility.getShaardUrl(shaard)}', ${pt[1]}, ${pt[0]})">Check Property</button></div>`)
+        .bindPopup(`<div style="font-size:13px;"><strong>${Utility.escapeHtml(shaard)}</strong><br>${Utility.escapeHtml(name)}<br><br><div class="check-btn-group"><button class="check-btn" style="padding:4px 8px; font-size:11px;" onclick="Utility.openShaardTab('${Utility.getShaardUrl(shaard)}')">SHAARD</button><button class="check-btn check-btn-sv" style="padding:4px 8px; font-size:11px;" onclick="Utility.openStreetView(${pt[1]}, ${pt[0]})">Street View</button></div></div>`)
         .addTo(districtLayer);
       boundary.on('click', () => {
         Markers.select(shaard);
@@ -1771,9 +1774,9 @@ createCustomIcon(shaard, category, inDist, type) {
         nbiNumber: props.nbi_number || ''
       };
       const note = url ? '' : `<div class="bridge-note">No HB/IHSSI record on file — Street View only</div>`;
-      const urlArg = url ? `'${url}'` : 'null';
+      const shaardBtn = url ? `<button class="check-btn" style="padding:4px 8px; font-size:11px;" onclick="Utility.openShaardTab('${url}')">SHAARD</button>` : '';
       return `<div style="font-size:13px;"><strong>${Utility.escapeHtml(key)} (${titlePrefix})</strong><br>${Utility.formatBridgeInfo(bridgeInfo)}${note}<br>
-        <button class="check-btn" style="padding:4px 8px; font-size:11px;" onclick="Utility.openPropertyTabs(${urlArg}, ${latlng.lat}, ${latlng.lng})">Check Property</button></div>`;
+        <div class="check-btn-group">${shaardBtn}<button class="check-btn check-btn-sv" style="padding:4px 8px; font-size:11px;" onclick="Utility.openStreetView(${latlng.lat}, ${latlng.lng})">Street View</button></div></div>`;
     }
 
     const shaard = props.SHAARD_ID || props.shaard_id || props.Site_Number || props.SITE_NUMBER || "Unknown ID";
@@ -1790,7 +1793,7 @@ createCustomIcon(shaard, category, inDist, type) {
     }
 
     return `<div style="font-size:13px;"><strong>${Utility.escapeHtml(shaard)} (${titlePrefix})</strong><br>${Utility.escapeHtml(name)}<br>${ratingHtml}<br>
-      <button class="check-btn" style="padding:4px 8px; font-size:11px;" onclick="Utility.openPropertyTabs('${Utility.getShaardUrl(shaard)}', ${latlng.lat}, ${latlng.lng})">Check Property</button></div>`;
+      <div class="check-btn-group"><button class="check-btn" style="padding:4px 8px; font-size:11px;" onclick="Utility.openShaardTab('${Utility.getShaardUrl(shaard)}')">SHAARD</button><button class="check-btn check-btn-sv" style="padding:4px 8px; font-size:11px;" onclick="Utility.openStreetView(${latlng.lat}, ${latlng.lng})">Street View</button></div></div>`;
   },
 
   // INDOT CRO Survey boundary layers — each has its own relevant field set. Shared
@@ -1958,7 +1961,10 @@ const Table = {
         ${nameHtml}
         <div class="result-meta">${ratingBadge}${districtTag}${dupTag}</div>
         <div class="result-actions">
-          <button class="check-btn" onclick="event.stopPropagation(); Utility.openPropertyTabs(${urlArg}, ${d.lat}, ${d.lon})">Check</button>
+          <div class="check-btn-group">
+            ${d.url ? `<button class="check-btn" onclick="event.stopPropagation(); Utility.openShaardTab(${urlArg})">SHAARD</button>` : ''}
+            <button class="check-btn check-btn-sv" onclick="event.stopPropagation(); Utility.openStreetView(${d.lat}, ${d.lon})">Street View</button>
+          </div>
         </div>
         ${Table.addDataBlock(d)}
         ${Table.renderDupBlock(d)}
@@ -2144,7 +2150,8 @@ const Table = {
                      : isIndotBoundary ? Utility.formatInfoRows(d.indotFields)
                      : `${Utility.escapeHtml(d.name)}<br>`;
     const popupDup = (d.dupOf && d.dupStatus !== 'rejected') ? `Duplicate: <span class="dup-tag ${d.dupStatus === 'confirmed' ? 'dup-confirmed' : ''}">${Utility.escapeHtml(d.dupOf)}</span><br>` : '';
-    marker.bindPopup(`<div style="font-size:13px;"><strong>${Utility.escapeHtml(displayId)}</strong><br>${popupBody}${popupRating}${d.inDist ? `District: <span class="district-tag">${Utility.escapeHtml(d.inDist)}</span><br>` : ''}${popupDup}<br><button class="check-btn" style="padding:4px 8px; font-size:11px;" onclick="Utility.openPropertyTabs(${urlArg}, ${d.lat}, ${d.lon})">Check Property</button></div>`);
+    const shaardBtn = d.url ? `<button class="check-btn" style="padding:4px 8px; font-size:11px;" onclick="Utility.openShaardTab(${urlArg})">SHAARD</button>` : '';
+    marker.bindPopup(`<div style="font-size:13px;"><strong>${Utility.escapeHtml(displayId)}</strong><br>${popupBody}${popupRating}${d.inDist ? `District: <span class="district-tag">${Utility.escapeHtml(d.inDist)}</span><br>` : ''}${popupDup}<br><div class="check-btn-group">${shaardBtn}<button class="check-btn check-btn-sv" style="padding:4px 8px; font-size:11px;" onclick="Utility.openStreetView(${d.lat}, ${d.lon})">Street View</button></div></div>`);
     // Mirrors Table.focusRow's card->map direction: clicking a marker rings + scrolls
     // the matching card into view, on top of Leaflet's own default popup toggle.
     marker.on('click', () => {
