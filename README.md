@@ -47,7 +47,9 @@ Every property found in your buffer shows as a card with:
 - **Add Data** — fill in an address or listed date if the source record is missing one, used when building the export list
 
 ### 5. Export
-Click **📤 Export** to build a letter-ready list. It defaults to Outstanding/Notable/Listed properties, but you can check/uncheck anything found in the buffer, edit names/addresses inline, then **Copy to Clipboard** to paste into a project letter.
+Click **📤 Export** to build a letter-ready list. Results are grouped into collapsible categories — Outstanding, Notable, Determined NRHP Eligible, NR Sites, and NR Districts start expanded and checked by default; Contributing, Non-Contributing, Demolished, and Other start collapsed and unchecked, but everything found in the buffer stays selectable. Click a category header to expand/collapse it, edit names/addresses inline as needed, then **Copy to Clipboard** to paste into a project letter.
+
+County Survey points that fall inside an NR Historic District are left out of the export entirely (same reasoning as the **In Historic District** toggle above, but always applied here regardless of that toggle's state) — the district listing already covers them.
 
 ## Good to know
 - **Reviewed checkmarks and Add Data entries are saved in your browser only** (localStorage), tied to this specific file/browser/computer. They are not shared with coworkers and won't survive clearing browser data or switching computers — export anything you need to keep.

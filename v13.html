@@ -175,7 +175,11 @@
   .modal-close-btn { background: none; border: none; font-size: 1.1em; cursor: pointer; color: #888; }
   .modal-body { padding: 14px 18px; overflow-y: auto; flex: 1; }
   .export-group { margin-bottom: 14px; }
-  .export-group-title { font-size: 0.8em; font-weight: 700; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.03em; margin-bottom: 6px; }
+  .export-group-title { font-size: 0.8em; font-weight: 700; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.03em; margin-bottom: 6px; cursor: pointer; user-select: none; display: flex; align-items: center; gap: 6px; }
+  .export-group-arrow { display: inline-block; transition: transform 0.15s ease; font-size: 0.9em; }
+  .export-group-arrow.collapsed { transform: rotate(-90deg); }
+  .export-group-count { font-weight: 400; text-transform: none; letter-spacing: normal; }
+  .export-group-rows.collapsed { display: none; }
   .export-row { display: flex; align-items: center; gap: 8px; padding: 6px 8px; border-radius: 6px; border: 1px solid var(--border); margin-bottom: 5px; background: white; }
   .export-row.missing-field { border-color: #f0ad4e; background: #fff8ec; }
   .export-row input[type="checkbox"] { width: 16px; height: 16px; cursor: pointer; flex: 0 0 auto; }
@@ -558,6 +562,10 @@ const Utility = {
     if (d.type === 'selectBridges' || d.type === 'nonSelectBridges') {
       const parsed = this.parseBridgeId(d.bridgeInfo.hbOrIhssi);
       id = parsed.type !== 'none' ? parsed.id : (d.bridgeInfo.nbiNumber ? `NBI ${d.bridgeInfo.nbiNumber}` : (d.shaard || ''));
+    } else if (d.type === 'nrEligible') {
+      // Internal keys like "nrEligible-42" aren't a real ID — cite the IHSSI
+      // number from the source record instead, when the INDOT survey has one.
+      id = d.ihssi || '';
     } else {
       id = d.shaard || '';
     }
@@ -572,6 +580,14 @@ const Utility = {
   // "[ADDRESS]"/"[LISTED DATE]" placeholder in the exported text.
   getExportLine(d) {
     const name = (d.name || '').trim() || '[NAME]';
+    // Eligibility determinations cite whatever IHSSI number the INDOT survey has
+    // on file, if any — unlike other rows, a missing ID here isn't an oversight
+    // to flag with a "[ID]" placeholder, so it's just dropped from the line.
+    if (d.cat === 'nrhpEligible') {
+      const address = (d.address || '').trim();
+      const id = this.getExportId(d);
+      return [name, address, id].filter(Boolean).join(', ');
+    }
     const id = this.getExportId(d) || '[ID]';
     if (d.cat === 'listed') {
       const date = (d.listedDate || '').trim();
@@ -1168,6 +1184,8 @@ const Buffer = {
           inDist: "",
           reviewed: false,
           url: null,
+          address: props.ADDRESS || '',
+          ihssi: props.IHSSI_NO || '',
           geometry: f.geometry,
           indotFields: Markers.getIndotFieldRows(layerKey, props)
         });
@@ -1778,14 +1796,29 @@ const Table = {
 // covers the "found a demolished Notable" / "a Contributing turned out eligible"
 // exception cases without a second tool.
 // =====================================================================
-const EXPORT_DEFAULT_ON = new Set(['outstanding', 'notable', 'listed']);
-const EXPORT_GROUP_ORDER = ['outstanding', 'notable', 'listed', 'contributing', 'non-contributing', 'demolished', 'other'];
+const EXPORT_DEFAULT_ON = new Set(['outstanding', 'notable', 'listed', 'nrhpEligible']);
+// Display order for the export list, split out further than the raw `cat` field —
+// NR Sites and NR Districts share cat 'listed' but are shown as separate groups,
+// distinguished by `type`. Groups likely to be huge (Contributing, Non-Contributing,
+// Demolished, Other) start collapsed so the modal isn't a wall of rows by default.
+const EXPORT_GROUPS = [
+  { key: 'outstanding',      label: 'Outstanding',             match: d => d.cat === 'outstanding',                          collapsed: false },
+  { key: 'notable',          label: 'Notable',                  match: d => d.cat === 'notable',                              collapsed: false },
+  { key: 'nrhpEligible',     label: 'Determined NRHP Eligible', match: d => d.cat === 'nrhpEligible',                         collapsed: false },
+  { key: 'nrSites',          label: 'NR Sites',                 match: d => d.cat === 'listed' && d.type !== 'nrDistricts',  collapsed: false },
+  { key: 'nrDistricts',      label: 'NR Districts',             match: d => d.cat === 'listed' && d.type === 'nrDistricts', collapsed: false },
+  { key: 'contributing',     label: 'Contributing',             match: d => d.cat === 'contributing',                         collapsed: true },
+  { key: 'non-contributing', label: 'Non-Contributing',         match: d => d.cat === 'non-contributing',                     collapsed: true },
+  { key: 'demolished',       label: 'Demolished',               match: d => d.cat === 'demolished',                           collapsed: true },
+  { key: 'other',            label: 'Other',                    match: d => d.cat === 'other',                                collapsed: true }
+];
 let exportSelected = new Set();   // shaard values currently checked in the modal
+let exportCollapsedGroups = new Set(EXPORT_GROUPS.filter(g => g.collapsed).map(g => g.key));
 
 const Export = {
   open() {
     exportSelected = new Set(
-      globalTableData.filter(d => Utility.isManualDataEligible(d) && EXPORT_DEFAULT_ON.has(d.cat)).map(d => d.shaard)
+      this.candidates().filter(d => EXPORT_DEFAULT_ON.has(d.cat)).map(d => d.shaard)
     );
     document.getElementById('export-modal-backdrop').style.display = 'flex';
     this.renderList();
@@ -1796,7 +1829,18 @@ const Export = {
   },
 
   candidates() {
-    return globalTableData.filter(d => Utility.isManualDataEligible(d));
+    return globalTableData.filter(d =>
+      // Eligibility determinations are otherwise excluded from Add Data / Export
+      // (see isManualDataEligible) since they're INDOT-side boundaries, not SHAARD
+      // properties — but "Determined NRHP Eligible" is still worth citing in the
+      // letter, so it's let back in here specifically.
+      (Utility.isManualDataEligible(d) || d.type === 'nrEligible')
+      // County Survey sites that fall inside a historic district are already
+      // covered by the district listing itself — same reasoning as the "In
+      // Historic District" map switch, just always applied here regardless of
+      // the switch's current state.
+      && !(d.type === 'survey' && d.inDist)
+    );
   },
 
   renderList() {
@@ -1808,11 +1852,24 @@ const Export = {
       return;
     }
 
-    body.innerHTML = EXPORT_GROUP_ORDER.filter(cat => items.some(d => d.cat === cat)).map(cat => {
-      const rows = items.filter(d => d.cat === cat).map(d => this.renderRow(d)).join('');
-      return `<div class="export-group"><div class="export-group-title">${CAT_LABELS[cat]}</div>${rows}</div>`;
+    body.innerHTML = EXPORT_GROUPS.map(g => {
+      const groupItems = items.filter(g.match);
+      if (!groupItems.length) return '';
+      const collapsed = exportCollapsedGroups.has(g.key);
+      const rows = groupItems.map(d => this.renderRow(d)).join('');
+      return `<div class="export-group">
+          <div class="export-group-title" onclick="Export.toggleGroup('${g.key}')">
+            <span class="export-group-arrow ${collapsed ? 'collapsed' : ''}">▾</span>${g.label} <span class="export-group-count">(${groupItems.length})</span>
+          </div>
+          <div class="export-group-rows ${collapsed ? 'collapsed' : ''}">${rows}</div>
+        </div>`;
     }).join('');
     this.updatePreview();
+  },
+
+  toggleGroup(key) {
+    if (exportCollapsedGroups.has(key)) exportCollapsedGroups.delete(key); else exportCollapsedGroups.add(key);
+    this.renderList();
   },
 
   renderRow(d) {
@@ -1849,8 +1906,8 @@ const Export = {
 
   updatePreview() {
     const items = this.candidates().filter(d => exportSelected.has(d.shaard));
-    const blocks = EXPORT_GROUP_ORDER
-      .map(cat => items.filter(d => d.cat === cat).map(d => Utility.getExportLine(d)))
+    const blocks = EXPORT_GROUPS
+      .map(g => items.filter(g.match).map(d => Utility.getExportLine(d)))
       .filter(lines => lines.length);
     document.getElementById('export-preview').value = blocks.map(lines => lines.join('\n')).join('\n----------------------------------------\n');
     document.getElementById('export-count').innerText = `${items.length} selected`;
