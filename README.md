@@ -2,11 +2,19 @@
 
 A single-file web app for reviewing historic properties (buildings, bridges, cemeteries, National Register sites/districts) near a project location in Indiana. It pulls live data from DHPA and INDOT GIS services and helps you build a reviewed property list for a project letter.
 
-**Use `v13.html` — that is the current version.** See [Which file do I open?](#which-file-do-i-open) below.
+**Live app: [enreviewtool.pages.dev](https://enreviewtool.pages.dev/)**
+
+**Use `index.html` — that is the current version.** See [Which file do I open?](#which-file-do-i-open) below.
+
+> **For personal / educational use only.** This is an independent hobby project, not an official DHPA, INDOT, or state of Indiana tool. It is not affiliated with or endorsed by those agencies. Data is pulled live from public GIS services "as-is" with no guarantee of accuracy or completeness — always verify findings against official sources before relying on them for a real project submission. See [LICENSE](LICENSE) for the MIT license terms (no warranty).
 
 ## Quick start
 
-1. Open `v13.html` by double-clicking it (or right-click → Open with → your browser). No installation needed.
+**Easiest:** just open **[enreviewtool.pages.dev](https://enreviewtool.pages.dev/)** in a browser. Nothing to install.
+
+Or run it locally:
+
+1. Open `index.html` by double-clicking it (or right-click → Open with → your browser). No installation needed.
 2. You need an internet connection — the map, imagery, and property data all load live from Indiana state GIS servers.
 3. Set a buffer center (search an address, pin the map, or draw a polygon), set a radius, and the Results panel on the right fills in with nearby historic properties.
 
@@ -67,4 +75,4 @@ A **confirmed duplicate** pair (see Results panel above) consolidates to a singl
 
 ## Which file do I open?
 
-**`v13.html`.** It's the only version file at the top level of the folder. Earlier development versions (`v4`, `v5`, `v9`, `v10`, `v11`, `v12.html`) are kept for reference in [`archive/`](archive/) — they still work, but they're outdated and can produce different/incomplete results, so there's no need to open them for normal work.
+**`index.html`.** It's the only version file at the top level of the folder, and it's what's deployed at [enreviewtool.pages.dev](https://enreviewtool.pages.dev/). Earlier development versions (`v4`, `v5`, `v9`, `v10`, `v11`, `v12.html`) are kept for reference in [`archive/`](archive/) — they still work, but they're outdated and can produce different/incomplete results, so there's no need to open them for normal work.
