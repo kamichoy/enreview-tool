@@ -34,25 +34,34 @@ This sets the area you're reviewing. Three ways to set the center:
 
 Then set a radius (Feet / Meters / Miles). Everything in the Results panel and the map's colored dots is filtered to this buffer. **Clear Filter** resets it.
 
+Clicking a dot on the map scrolls the Results panel to that record's card (and rings both); clicking a card does the same in reverse, panning the map to its marker. Either direction keeps the selection ring until you pick something else. NR Districts and INDOT eligibility boundaries (Determined Eligible / Not Eligible) are drawn as shaded polygons rather than a single dot — hovering or selecting one highlights its outline instead of ringing a marker. NR Districts have no centroid marker at all (a dot there would be indistinguishable from an individual NR site's star) — click the boundary itself, or its card, to select it.
+
 ### 3. Live Layers
 Toggle on raw GIS layers from **DHPA** (NR Sites, County Survey points, Historic Bridges, Cemeteries, NR Districts) and **INDOT** (Select/Non-Select Bridges, and the CRO Survey project polygons: Determined Eligible, Determined Not Eligible, Project Area, Area of Potential Effect). These only load once you're zoomed to 14+ (a warning banner tells you if you need to zoom in).
 
+**DNR Managed Land** (state parks, forests, wildlife areas, nature preserves, etc.) works differently — it's not a Live Layer, so it isn't zoom-gated or opt-in. If it overlaps your buffer, it shows up automatically as a light-green shaded polygon on the map and a notice at the top of the Results panel (see below). It's a site-condition flag, not a historic property, so it has no filter pill and can't be hidden.
+
 ### 4. Results panel (right side)
+If your buffer overlaps **DNR Managed Land**, a fixed notice is pinned to the top of the panel — "⚠️ This project area overlaps DNR Managed Land" — listing the Unit Name, Subunit, Manager, and Owner for each overlapping unit. It's a reminder, not a result: no checkbox, no Check button, and it stays put above the scrollable list regardless of filters or sorting.
+
 Every property found in your buffer shows as a card with:
-- **Rating badge** — Outstanding, Notable, Contributing, Non-Contributing, Listed (NR), Demolished, Other (colored to match the map dots)
+- **Rating badge** — Outstanding, Notable, Contributing, Non-Contributing, Listed (NR), Demolished, Other, Cemeteries, Select Bridges, Non-Select Bridges (colored to match the map dots). Cemeteries and bridges carry no RATING field on file, so they're their own categories instead of being lumped under Other.
 - **In Historic District** toggle — hides/shows County Survey points that fall inside an NR Historic District (bridges and Eligible/Not-Eligible determinations always show regardless)
+- **Possible duplicate flag** — records that sit close together and likely describe the same physical site across two unrelated GIS layers get flagged against each other (⚠ tag on both cards): a Cemeteries-layer record and a County Survey record that both read as the same cemetery, or a Historic Bridge and a Select/Non-Select Bridge inventory record. It's a data-quality gap between the source layers, not a real second site. Confirm it, mark it not a duplicate, or manually link a pair the app missed (only offered when something plausible is actually nearby); nothing is ever auto-merged or hidden on the map or in the results list — see Export below for what confirming one does there.
 - **Filter pills** — click a category to show/hide it
 - **Sort** by survey number or rating
 - **Mark as reviewed** checkbox — dims the card once you've checked it off (this is a personal working list, not shared — see note below)
 - **Add Data** — fill in an address or listed date if the source record is missing one, used when building the export list
 
 ### 5. Export
-Click **📤 Export** to build a letter-ready list. Results are grouped into collapsible categories — Outstanding, Notable, Determined NRHP Eligible, NR Sites, and NR Districts start expanded and checked by default; Contributing, Non-Contributing, Demolished, and Other start collapsed and unchecked, but everything found in the buffer stays selectable. Click a category header to expand/collapse it, edit names/addresses inline as needed, then **Copy to Clipboard** to paste into a project letter.
+Click **📤 Export** to build a letter-ready list. Results are grouped into collapsible categories — Outstanding, Notable, Determined NRHP Eligible, NR Sites, NR Districts, and Select Bridges start expanded and checked by default; Contributing, Non-Contributing, Demolished, Other, Non-Select Bridges, and Cemeteries start collapsed and unchecked, but everything found in the buffer stays selectable. Click a category header to expand/collapse it, edit names/addresses inline as needed, then **Copy to Clipboard** to paste into a project letter.
 
 County Survey points that fall inside an NR Historic District are left out of the export entirely (same reasoning as the **In Historic District** toggle above, but always applied here regardless of that toggle's state) — the district listing already covers them.
 
+A **confirmed duplicate** pair (see Results panel above) consolidates to a single row instead of listing both — the named/rated record (a cemetery, a Historic Bridge) is kept, with a note under it ("Consolidated with confirmed duplicate …") and its exported line cites the other record's ID in parentheses, e.g. `Oak Hill Cemetery, CR-1234 (confirmed duplicate of #123-456-7890)`. Flagged-but-unconfirmed or rejected pairs still export as two separate rows.
+
 ## Good to know
-- **Reviewed checkmarks and Add Data entries are saved in your browser only** (localStorage), tied to this specific file/browser/computer. They are not shared with coworkers and won't survive clearing browser data or switching computers — export anything you need to keep.
+- **Reviewed checkmarks, Add Data entries, and duplicate confirm/reject/link decisions are saved in your browser only** (localStorage), tied to this specific file/browser/computer. They are not shared with coworkers and won't survive clearing browser data or switching computers — export anything you need to keep.
 - Address search only works within Indiana.
 - All property/GIS data is fetched live — nothing is stored in this repo, so the dashboard always reflects current DHPA/INDOT records.
 
