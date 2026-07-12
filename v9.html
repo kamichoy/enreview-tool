@@ -1,0 +1,575 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Historic Property Spatial Dashboard</title>
+
+<!-- Leaflet CSS -->
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin=""/>
+
+<!-- JSZip & Proj4js (For parsing District Polygons) -->
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/proj4js/2.9.0/proj4.js"></script>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
+<script src="https://unpkg.com/esri-leaflet@3.0.12/dist/esri-leaflet.js"></script>
+<script src="https://unpkg.com/esri-leaflet-raster@3.0.1/dist/esri-leaflet-raster.js"></script>
+
+<style>
+  :root { --primary-color: #0d6efd; --primary-hover: #0b5ed7; --bg-color: #f4f7f6; --text-main: #2c3e50; --border-color: #e9ecef; }
+  
+  body, html { margin: 0; padding: 0; height: 100%; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; background-color: var(--bg-color); color: var(--text-main); overflow: hidden; }
+  
+  /* Top Navigation Bar */
+  .top-bar { display: flex; justify-content: space-between; align-items: center; background: white; padding: 15px 25px; box-shadow: 0 2px 10px rgba(0,0,0,0.05); z-index: 1000; position: relative; }
+  h2 { margin: 0; font-size: 1.5em; font-weight: 600; }
+  .top-actions { display: flex; gap: 15px; }
+  .btn { padding: 10px 18px; cursor: pointer; border: none; border-radius: 6px; font-weight: bold; font-size: 0.95em; transition: all 0.2s; display: flex; align-items: center; gap: 6px; }
+  .btn-primary { background: var(--primary-color); color: white; }
+  .btn-primary:hover { background: var(--primary-hover); }
+  .btn-tool { background: #0b9e3f; color: white; }
+  .btn-tool:hover { background: #098434; }
+  .btn-purple { background: #6f42c1; color: white; }
+  .btn-purple:hover { background: #59339d; }
+
+  /* Main Workspace */
+  .workspace { display: flex; height: calc(100vh - 65px); width: 100%; padding: 15px; box-sizing: border-box; gap: 15px; }
+  
+  /* Left Panel: Map & Tools */
+  .left-panel { flex: 6; display: flex; flex-direction: column; gap: 15px; position: relative; }
+  #map { flex: 1; border-radius: 10px; border: 1px solid var(--border-color); z-index: 1; background: #e5e3df; }
+  
+  /* Global Map Search Bar */
+  .map-search-bar { position: absolute; top: 15px; left: 55px; z-index: 1000; display: flex; box-shadow: 0 4px 12px rgba(0,0,0,0.15); border-radius: 6px; overflow: hidden; background: white; border: 1px solid #ddd; }
+  .map-search-input { border: none; padding: 12px 15px; width: 280px; outline: none; font-size: 14px; }
+  .map-search-btn { background: #0b9e3f; color: white; border: none; padding: 0 15px; cursor: pointer; font-weight: bold; transition: background 0.2s; font-size: 14px;}
+  .map-search-btn:hover { background: #098434; }
+
+  /* Right Panel: Table */
+  .right-panel { flex: 4; display: flex; flex-direction: column; background: white; border-radius: 10px; border: 1px solid var(--border-color); box-shadow: 0 4px 12px rgba(0,0,0,0.03); overflow: hidden; }
+  
+  /* Filter & Sort Controls */
+  .controls-header { padding: 15px; background: #f8f9fa; border-bottom: 1px solid var(--border-color); display: flex; flex-direction: column; gap: 12px; }
+  .controls-row { display: flex; justify-content: space-between; align-items: center; }
+  .sort-select { padding: 6px 12px; border-radius: 6px; border: 1px solid #ced4da; font-size: 0.9em; outline: none; cursor: pointer; }
+  
+  /* Pill Filters */
+  .pill-container { display: flex; flex-wrap: wrap; gap: 8px; }
+  .filter-pill { padding: 4px 12px; border-radius: 20px; font-size: 0.85em; font-weight: 600; cursor: pointer; border: 2px solid var(--pill-color); background: white; color: var(--text-main); transition: all 0.2s; user-select: none; }
+  .filter-pill.active { background: var(--pill-color); color: white; }
+  
+  /* Table Styles */
+  .table-container { flex: 1; overflow-y: auto; }
+  table { width: 100%; border-collapse: separate; border-spacing: 0; }
+  th, td { border-bottom: 1px solid var(--border-color); padding: 12px 15px; text-align: left; vertical-align: middle; font-size: 0.95em; }
+  th { background-color: white; font-weight: 600; position: sticky; top: 0; z-index: 2; box-shadow: 0 1px 0 var(--border-color); }
+  .action-cell { display: flex; align-items: center; gap: 10px; }
+  .done-checkbox { width: 18px; height: 18px; cursor: pointer; accent-color: #198754; }
+  .check-btn { background: #0d6efd; color: white; border: none; padding: 6px 12px; border-radius: 4px; cursor: pointer; font-weight: bold; font-size: 0.85em; }
+  .check-btn:hover { background: #0b5ed7; }
+  
+  .rating-badge { padding: 3px 8px; border-radius: 12px; font-size: 0.8em; font-weight: bold; color: white; border: 1px solid rgba(0,0,0,0.1); }
+  .district-badge { background: #6f42c1; color: white; padding: 3px 6px; border-radius: 4px; font-size: 0.7em; font-weight: 600; margin-top: 4px; display: inline-block; }
+  .in-district-row { background-color: #fbfbfb; color: #a1a1a1; }
+  .empty-state { text-align: center; padding: 50px 20px; color: #888; font-style: italic; }
+
+  /* Buffer Widget UI */
+  .buffer-widget { position: absolute; top: 70px; left: 55px; background: white; z-index: 1000; border-radius: 6px; box-shadow: 0 4px 15px rgba(0,0,0,0.2); width: 340px; display: none; font-size: 14px; overflow: hidden;}
+  .buffer-widget-header { background: #0b9e3f; color: white; padding: 10px 15px; font-weight: bold; display: flex; justify-content: space-between; align-items: center; }
+  .buffer-widget-close { cursor: pointer; font-size: 18px; line-height:1; }
+  .buffer-widget-body { padding: 15px; }
+  .buffer-row { display: flex; gap: 10px; margin-bottom: 12px; align-items: center; }
+  .buffer-input { flex: 1; padding: 6px; border: 1px solid #ccc; border-radius: 4px; outline: none; }
+  .buffer-btn-icon { background: white; color: #0b9e3f; border: 1px solid #0b9e3f; padding: 6px 10px; border-radius: 4px; cursor: pointer; display: flex; align-items: center; justify-content: center; }
+  .buffer-btn-icon.active { background: #0b9e3f; color: white; }
+  .leaflet-container.crosshair-cursor-enabled { cursor: crosshair !important; }
+
+  /* Legend & Icons */
+  .custom-leaflet-icon { background: none; border: none; }
+  .info.legend { background: white; padding: 15px 20px; border-radius: 8px; box-shadow: 0 4px 10px rgba(0,0,0,0.15); line-height: 1.6em; color: #333; font-size: 0.9em; max-height: 400px; overflow-y: auto; }
+  .legend-header { display: flex; justify-content: space-between; align-items: center; cursor: pointer; font-weight: bold; margin-bottom: 5px; border-bottom: 1px solid #eee; padding-bottom: 5px; }
+  .legend-content { display: block; }
+  .legend-content.collapsed { display: none; }
+  .legend-section { margin-bottom: 10px; }
+  .legend-section h4 { border-bottom: none; margin: 0 0 6px 0; font-size: 12px; font-weight: bold;}
+  .legend-item { display: flex; align-items: center; margin-bottom: 4px; font-size: 11px; color: #555;}
+  .legend-circle { width: 12px; height: 12px; border-radius: 50%; display: inline-block; margin-right: 8px; }
+  .legend-square { width: 12px; height: 12px; border: 1px solid #333; display: inline-block; margin-right: 8px; }
+  .leaflet-control-layers-overlays label { font-size: 12px; margin-bottom: 4px; font-weight: bold; color: #333;}
+  .flag-icon { width: 24px; height: 24px; }
+  .custom-leaflet-icon { background: none; border: none; }
+
+  /* GLOBAL CSS FILTERING (Syncs Map Markers AND Table Rows simultaneously) */
+  body.hide-outstanding .cat-outstanding { display: none !important; }
+  body.hide-notable .cat-notable { display: none !important; }
+  body.hide-contributing .cat-contributing { display: none !important; }
+  body.hide-non-contributing .cat-non-contributing { display: none !important; }
+  body.hide-listed .cat-listed { display: none !important; }
+  body.hide-demolished .cat-demolished { display: none !important; }
+  body.hide-other .cat-other { display: none !important; }
+</style>
+</head>
+<body>
+
+<script>
+    const CUSTOM_COLORS = {
+        "contributing":     "#bc00e1",  
+        "notable":          "#42d50b",  
+        "outstanding":      "#f23214",  
+        "non-contributing": "#0db0f1",  
+        "listed":           "#fcae12",  
+        "demolished":       "#383838",  
+        "other":            "#f7e802"   
+    };
+    
+    // Proj4 definitions for parsing JSON districts
+    proj4.defs("EPSG:26916","+proj=utm +zone=16 +ellps=GRS80 +datum=NAD83 +units=m +no_defs");
+    proj4.defs("EPSG:3857","+proj=merc +a=6378137 +b=6378137 +lat_ts=0.0 +lon_0=0.0 +x_0=0.0 +y_0=0 +k=1.0 +units=m +nadgrids=@null +wktext +no_defs");
+</script>
+
+  <!-- Hidden File Input for Districts -->
+  <input type="file" id="district-file-input" style="display:none;" accept=".json,.zip" onchange="if(this.files.length) handleDistrictFile(this.files[0])">
+
+  <!-- Top Navigation -->
+  <div class="top-bar">
+    <h2>Historic Property Spatial Dashboard</h2>
+    <div class="top-actions">
+        <button class="btn btn-purple" id="live-layers-btn" onclick="toggleAllLiveLayers()">👁️ Turn On Live Layers</button>
+        <button class="btn btn-tool" onclick="document.getElementById('buffer-widget').style.display='block'">🎯 Spatial Filter Tool</button>
+    </div>
+  </div>
+
+  <!-- Workspace -->
+  <div class="workspace">
+    <!-- Left: Map -->
+    <div class="left-panel">
+        <!-- Global Search Bar -->
+        <div class="map-search-bar">
+            <input type="text" id="map-search-input" class="map-search-input" placeholder="Search address or lat, lon..." onkeypress="if(event.key === 'Enter') searchLocation()">
+            <button class="map-search-btn" onclick="searchLocation()">🔍 Search</button>
+        </div>
+
+        <div id="map"></div>
+        
+        <!-- Buffer Widget -->
+        <div id="buffer-widget" class="buffer-widget">
+            <div class="buffer-widget-header">
+                <span>Spatial Filter Tool</span>
+                <span class="buffer-widget-close" onclick="document.getElementById('buffer-widget').style.display='none'">✕</span>
+            </div>
+            <div class="buffer-widget-body">
+                <div id="buffer-status" style="font-size: 11px; color: #888; margin-bottom:10px;">Click the pin, then click on the map to set APE center.</div>
+                <div class="buffer-row">
+                    <button id="buffer-pin-btn" class="buffer-btn-icon" onclick="toggleBufferPinMode()" title="Pin on Map">📍 Pin Center</button>
+                    <input type="number" id="buffer-distance" class="buffer-input" value="1" min="0" step="any" style="width: 70px; flex:none;" onchange="fetchBufferData()">
+                    <select id="buffer-unit" class="buffer-input" onchange="fetchBufferData()">
+                        <option value="Miles" selected>Miles</option>
+                        <option value="Meters">Meters</option>
+                        <option value="Feet">Feet</option>
+                    </select>
+                </div>
+                <div class="buffer-row" style="justify-content: flex-end; margin-bottom: 0;">
+                    <button class="btn" style="background: #dc3545; color: white; padding: 4px 10px; font-size:12px;" onclick="clearBuffer()">Clear Filter</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Right: Table & Filters -->
+    <div class="right-panel">
+        <div class="controls-header">
+            <div class="controls-row">
+                <span style="font-weight:bold; font-size:0.95em;">Data Filters</span>
+                <select id="sort-data" class="sort-select" onchange="renderTable()">
+                    <option value="default">Sort: Default (ID)</option>
+                    <option value="rating_desc">Sort: Rating (High to Low)</option>
+                    <option value="rating_asc">Sort: Rating (Low to High)</option>
+                </select>
+            </div>
+            <div class="pill-container" id="filter-pills">
+                <div class="filter-pill active" data-val="outstanding" style="--pill-color: #f23214" onclick="togglePill(this)">Outstanding</div>
+                <div class="filter-pill active" data-val="notable" style="--pill-color: #42d50b" onclick="togglePill(this)">Notable</div>
+                <div class="filter-pill active" data-val="contributing" style="--pill-color: #bc00e1" onclick="togglePill(this)">Contributing</div>
+                <div class="filter-pill active" data-val="non-contributing" style="--pill-color: #0db0f1" onclick="togglePill(this)">Non-Contributing</div>
+                <div class="filter-pill active" data-val="listed" style="--pill-color: #fcae12" onclick="togglePill(this)">Listed (NR)</div>
+                <div class="filter-pill active" data-val="demolished" style="--pill-color: #383838" onclick="togglePill(this)">Demolished</div>
+                <div class="filter-pill active" data-val="other" style="--pill-color: #f7e802" onclick="togglePill(this)">Other</div>
+            </div>
+        </div>
+        <div class="table-container">
+            <div id="dashboard">
+                <div class="empty-state">
+                    <h3>Ready for APE Analysis</h3>
+                    <p>Draw a <b>Spatial Filter</b> buffer on the map.<br><br>The tool will instantly query the official State servers and retrieve all historic properties within your radius.</p>
+                </div>
+            </div>
+        </div>
+    </div>
+  </div>
+
+  <script>
+    let map = null; let markerLayer = null; let bufferLayer = null; let districtLayer = null;
+    let isBufferPinMode = false; let currentBufferCenter = null; let currentBufferRadiusMeters = 0;
+    
+    let liveLayersObj = []; let liveLayersActive = false; // Default OFF
+    let globalTableData = []; // Buffer query results
+
+    window.onload = function() { initMap(); };
+
+    function initMap() {
+        map = L.map('map').setView([39.7684, -86.1581], 10); 
+        
+        const osm = L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19 });
+        const inImagery = L.esri.imageMapLayer({ url: 'https://di-ingov.img.arcgis.com/arcgis/rest/services/DynamicWebMercator/Indiana_Current_Imagery/ImageServer', attribution: 'Indiana Geographic Information Office' });
+        osm.addTo(map);
+
+        // LIVE LAYERS Setup
+        const layerCemeteries = L.esri.featureLayer({ url: 'https://gisdata.in.gov/server/rest/services/Hosted/HistoricStructures_1/FeatureServer/0', pointToLayer: function (g, l) { return L.marker(l, { icon: createLiveIcon(g, "CR-") }); } }).bindPopup(function(l){ return createLivePopup(l, 'Live Cemetery'); });
+        const layerSurveySites = L.esri.featureLayer({ url: 'https://gisdata.in.gov/server/rest/services/Hosted/HistoricStructures_1/FeatureServer/2', pointToLayer: function (g, l) { return L.marker(l, { icon: createLiveIcon(g, "Survey") }); } }).bindPopup(function(l){ return createLivePopup(l, 'Live Survey'); });
+        const layerHistoricBridges = L.esri.featureLayer({ url: 'https://gisdata.in.gov/server/rest/services/Hosted/HistoricStructures_1/FeatureServer/3', pointToLayer: function (g, l) { return L.marker(l, { icon: createLiveIcon(g, "HB-") }); } }).bindPopup(function(l){ return createLivePopup(l, 'Live Bridge'); });
+
+        // 1. NR Sites (Point Layer 4) & Districts (Polygon Layer 5)
+        const layerNRSites = L.esri.featureLayer({ 
+        url: 'https://gisdata.in.gov/server/rest/services/Hosted/NRHP_1/FeatureServer/4',
+        pointToLayer: (g, l) => L.marker(l, { icon: createCustomIcon('NR-', 'listed', false) })}).bindPopup(l => createLivePopup(l, 'NR Site'));
+
+        const layerNRDistricts = L.esri.featureLayer({url: 'https://gisdata.in.gov/server/rest/services/Hosted/NRHP_1/FeatureServer/5', style: () => ({ color: '#333', fillColor: '#9af0e9', fillOpacity: 0.6, weight: 1.5 })}).bindPopup(l => `<b>NR District:</b> ${l.feature.properties.HISTORICNAME || 'Unknown'}`);
+
+        // 2. Bridges (Flag Icons)
+        const redFlag = L.icon({ iconUrl: 'https://cdn-icons-png.flaticon.com/512/1739/1739430.png', iconSize: [24, 24] });
+        const greenFlag = L.icon({ iconUrl: 'https://cdn-icons-png.flaticon.com/512/1739/1739460.png', iconSize: [24, 24] });
+
+        const layerSelectBridges = L.esri.featureLayer({ url: 'https://gisdata.in.gov/server/rest/services/Hosted/Select_Bridges_RO/FeatureServer/0', pointToLayer: (g, l) => L.marker(l, { icon: redFlag }) }).bindPopup(l => createLivePopup(l, 'Select Bridge'));
+        const layerNonSelectBridges = L.esri.featureLayer({ url: 'https://gisdata.in.gov/server/rest/services/Hosted/Non_Select_Bridges_RO/FeatureServer/0', pointToLayer: (g, l) => L.marker(l, { icon: greenFlag }) }).bindPopup(l => createLivePopup(l, 'Non-Select Bridge'));
+
+        
+        liveLayersObj = [layerCemeteries, layerSurveySites, layerHistoricBridges, layerNRSites, layerNonSelectBridges, layerSelectBridges];
+
+        const overlays = { "🪦 Live: Cemeteries": layerCemeteries, "🟣 Live: County Survey Sites": layerSurveySites, "🌉 Live: Historic Bridges": layerHistoricBridges, "🌉 Live: Select Bridges": layerSelectBridges, "🌉 Live: Non-Select Bridges": layerNonSelectBridges, "⭐ Live: NR Sites": layerNRSites };
+        L.control.layers({ "OpenStreetMap": osm, "Indiana Current Imagery": inImagery }, overlays, {collapsed: true}).addTo(map);
+        
+        districtLayer = L.featureGroup().addTo(map);
+        markerLayer = L.featureGroup().addTo(map); 
+        bufferLayer = L.featureGroup().addTo(map);
+
+        initLegend();
+        map.on('moveend', updateDynamicLegend);
+        map.on('overlayadd', updateDynamicLegend);
+        map.on('overlayremove', updateDynamicLegend);
+        map.on('click', function(e) { if(isBufferPinMode) { setBufferCenter(e.latlng); document.getElementById('buffer-status').innerText = 'Pinned on map.'; toggleBufferPinMode(); } });
+    }
+
+    // --- UI Interactions ---
+    function toggleAllLiveLayers() {
+        liveLayersActive = !liveLayersActive;
+        const btn = document.getElementById('live-layers-btn');
+        if(liveLayersActive) {
+            btn.innerHTML = '🚫 Turn Off Live Layers';
+            btn.style.background = '#dc3545';
+            liveLayersObj.forEach(l => map.addLayer(l));
+        } else {
+            btn.innerHTML = '👁️ Turn On Live Layers';
+            btn.style.background = '#6f42c1';
+            liveLayersObj.forEach(l => map.removeLayer(l));
+        }
+        updateDynamicLegend();
+    }
+    
+    function togglePill(element) {
+        element.classList.toggle('active');
+        const cat = element.dataset.val;
+        // Global CSS logic: Toggling the pill instantly hides BOTH table rows and map markers!
+        if(element.classList.contains('active')) document.body.classList.remove('hide-' + cat);
+        else document.body.classList.add('hide-' + cat);
+    }
+
+        // If table already has data, instantly recalculate inDist and re-render
+        if(globalTableData.length > 0) {
+            checkDistricts();
+            renderTable();
+        } else {
+            document.getElementById('dashboard').innerHTML = `<div class="empty-state"><h3>Districts Imported</h3><p>Draw a spatial buffer to query points. Points inside districts will automatically turn grey.</p></div>`;
+        }
+        document.getElementById('district-file-input').value = ""; // reset
+
+
+    function handleDistrictFile(file) {
+        if (file.name.toLowerCase().endsWith('.zip')) {
+            JSZip.loadAsync(file).then(zip => {
+                let promises = []; zip.forEach((path, entry) => { if (path.endsWith('.json')) promises.push(entry.async("string").then(c => parseJsonFeatures(JSON.parse(c)))); });
+                Promise.all(promises);
+            });
+        } else {
+            const r = new FileReader(); r.onload = (e) => { parseJsonFeatures(JSON.parse(e.target.result)); }; r.readAsText(file);
+        }
+    }
+
+    function checkDistricts() {
+        globalTableData.forEach(d => {
+            let inDistName = ""; 
+            rawDistricts.forEach(dist => { 
+                dist.rings.forEach(r => { 
+                    let ix = d.lon, iy = d.lat, inside = false;
+                    for (let i = 0, j = r.length - 1; i < r.length; j = i++) { 
+                        let xi = r[i][1], yi = r[i][0], xj = r[j][1], yj = r[j][0]; 
+                        if (((yi > iy) != (yj > iy)) && (ix < (xj - xi) * (iy - yi) / (yj - yi) + xi)) inside = !inside; 
+                    }
+                    if(inside) inDistName = dist.name; 
+                }); 
+            });
+            d.inDist = inDistName;
+        });
+    }
+
+    // --- Server-Side Query (The Magic) ---
+    async function fetchBufferData() {
+        if(!currentBufferCenter) return;
+        
+        const dist = parseFloat(document.getElementById('buffer-distance').value); 
+        const unit = document.getElementById('buffer-unit').value;
+        if(isNaN(dist) || dist <= 0) return;
+        if(unit === 'Miles') currentBufferRadiusMeters = dist * 1609.34; else if(unit === 'Meters') currentBufferRadiusMeters = dist; else currentBufferRadiusMeters = dist * 0.3048;
+
+        bufferLayer.clearLayers();
+        L.circleMarker(currentBufferCenter, {radius: 5, color: '#0b9e3f', fillColor: '#0b9e3f', fillOpacity: 1}).addTo(bufferLayer);
+        L.circle(currentBufferCenter, {radius: currentBufferRadiusMeters, color: '#0b9e3f', weight: 2, fillColor: '#0b9e3f', fillOpacity: 0.15}).addTo(bufferLayer);
+        map.fitBounds(bufferLayer.getBounds(), { padding: [20, 20] });
+
+        document.getElementById('dashboard').innerHTML = `<div class="empty-state"><h3>⏳ Querying State Servers...</h3><p>Extracting properties within your radius...</p></div>`;
+
+        const endpoints = [
+            { url: 'https://gisdata.in.gov/server/rest/services/Hosted/HistoricStructures_1/FeatureServer/0', prefix: 'CR-' },
+            { url: 'https://gisdata.in.gov/server/rest/services/Hosted/HistoricStructures_1/FeatureServer/2', prefix: 'Survey' },
+            { url: 'https://gisdata.in.gov/server/rest/services/Hosted/HistoricStructures_1/FeatureServer/3', prefix: 'HB-' },
+            { url: 'https://gisdata.in.gov/server/rest/services/Hosted/NRHP_1/FeatureServer/5', prefix: 'NR-' },
+            { url: 'https://gisdata.in.gov/server/rest/services/Hosted/Non_Select_Bridges_RO/FeatureServer/0', prefix: 'HB-' },
+            { url: 'https://gisdata.in.gov/server/rest/services/Hosted/Select_Bridges_RO/FeatureServer/0', prefix: 'HB-' }
+        ];
+
+        let allFeatures = [];
+        const promises = endpoints.map(ep => {
+            return new Promise((resolve) => {
+                L.esri.query({ url: ep.url }).nearby(currentBufferCenter, currentBufferRadiusMeters).run(function(error, featureCollection) {
+                    if(!error && featureCollection && featureCollection.features) {
+                        featureCollection.features.forEach(f => { f.properties._prefix = ep.prefix; allFeatures.push(f); });
+                    }
+                    resolve();
+                });
+            });
+        });
+
+        await Promise.all(promises);
+
+        let tableData = [];
+        allFeatures.forEach(f => {
+            const props = f.properties;
+            const shaard = props.SHAARD_ID || props.shaard_id || props.Site_Number || props.SITE_NUMBER;
+            if (!shaard) return;
+            if (tableData.some(t => t.shaard === shaard)) return; // prevent dupes
+
+            const name = props.HISTORICNAME || props.Historic_Name || props.historicname || props.Name || props.NAME || "Unknown";
+            const cat = extractRatingCategory(shaard, props);
+            const rating = props.RATING || props.Rating || props.rating || props.STATUS || "Other";
+            
+            tableData.push({
+                shaard, name, rating, cat,
+                lat: f.geometry.coordinates[1], lon: f.geometry.coordinates[0],
+                weight: getRatingWeight(cat),
+                inDist: "", // Will be filled by checkDistricts
+                baseColor: CUSTOM_COLORS[cat] || CUSTOM_COLORS["other"],
+                url: getShaardUrl(shaard)
+            });
+        });
+
+        globalTableData = tableData;
+        checkDistricts();
+        renderTable();
+    }
+
+    function renderTable() {
+        if(globalTableData.length === 0) {
+            if(currentBufferCenter) document.getElementById('dashboard').innerHTML = `<div class="empty-state"><h3>No Historic Properties Found</h3><p>Try expanding your buffer radius.</p></div>`;
+            else document.getElementById('dashboard').innerHTML = `<div class="empty-state"><h3>Ready for APE Analysis</h3><p>Draw a <b>Spatial Filter</b> buffer on the map.</p></div>`;
+            markerLayer.clearLayers();
+            return;
+        }
+
+        const sortVal = document.getElementById('sort-data').value;
+        
+        // We sort the global array. Filtering is handled entirely by CSS classes!
+        if (sortVal === "rating_desc") globalTableData.sort((a, b) => a.weight - b.weight); 
+        else if (sortVal === "rating_asc") globalTableData.sort((a, b) => b.weight - a.weight); 
+
+        markerLayer.clearLayers();
+        let html = '<table><tr><th>SHAARD ID</th><th>Historic Name</th><th>Rating</th><th>Action</th></tr>';
+        
+        globalTableData.forEach(d => {
+            const displayRating = d.cat === 'listed' ? 'Listed' : d.rating;
+            const markerColor = d.inDist ? CUSTOM_COLORS["inside_district"] : d.baseColor;
+            const badgeColor = d.cat === 'listed' ? '#fcae12' : markerColor;
+            const textColor = badgeColor === CUSTOM_COLORS["other"] || badgeColor === CUSTOM_COLORS["inside_district"] ? '#333' : '#fff';
+            
+            const ratingBadge = `<span class="rating-badge" style="background-color: ${badgeColor}; color: ${textColor}">${displayRating}</span>`;
+            const nameDisplay = d.inDist ? `${d.name}<br><span class="district-badge">Inside: ${d.inDist}</span>` : d.name;
+
+            // Notice the class="cat-${d.cat}" on the TR. This binds it to the CSS Pill filters!
+            html += `<tr class="cat-${d.cat} ${d.inDist?'in-district-row':''}">
+                <td><strong>${d.shaard}</strong></td><td>${nameDisplay}</td><td>${ratingBadge}</td>
+                <td><div class="action-cell"><input type="checkbox" class="done-checkbox" title="Mark as reviewed"><button class="check-btn" onclick="openPropertyTabs('${d.url}', ${d.lat}, ${d.lon})">Check</button></div></td>
+            </tr>`;
+
+            const marker = L.marker([d.lat, d.lon], { icon: createCustomIcon(d.shaard, d.cat, d.inDist) });
+            marker.bindPopup(`<div style="font-size:14px;"><strong>${d.shaard}</strong><br>${nameDisplay}<br>Rating: ${ratingBadge}<br><br><button class="check-btn" style="padding:4px 8px; font-size:11px;" onclick="openPropertyTabs('${d.url}', ${d.lat}, ${d.lon})">Check Property</button></div>`);
+            markerLayer.addLayer(marker);
+        });
+        html += '</table>';
+        document.getElementById('dashboard').innerHTML = html;
+        document.querySelector('.table-container').scrollTop = 0;
+        updateDynamicLegend();
+    }
+
+    // --- Core Parsing & Coloring Logic ---
+    function extractRatingCategory(shaard, props) {
+        if(shaard.toUpperCase().startsWith('NR-')) return 'listed';
+        const raw = props.RATING || props.Rating || props.rating || props.STATUS || props.Status || "";
+        const r = String(raw).toLowerCase();
+        if (r.includes('outstanding')) return 'outstanding';
+        if (r.includes('notable')) return 'notable';
+        if (r.includes('non-contributing')) return 'non-contributing';
+        if (r.includes('contributing')) return 'contributing';
+        if (r.includes('delisted') || r.includes('demolished')) return 'demolished';
+        return 'other';
+    }
+
+    function getRatingWeight(cat) {
+        const order = {"outstanding":1, "notable":2, "contributing":3, "non-contributing":4, "demolished":5, "listed":1.5, "other":99};
+        return order[cat] || 99;
+    }
+
+    function getShaardUrl(shaard) {
+        if(!shaard) return '#'; const p = shaard.substring(0, 3).toUpperCase();
+        if (p === 'NR-') return 'https://shaard.dnr.in.gov/viewnatreg?snum=' + shaard;
+        if (p === 'CR-') return 'https://shaard.dnr.in.gov/viewcemetery?snum=' + shaard;
+        if (p === 'HB-') return 'https://shaard.dnr.in.gov/viewbridge?snum=' + shaard;
+        return 'https://shaard.dnr.in.gov/viewihssicounty?snum=' + shaard;
+    }
+
+    function openPropertyTabs(url, lat, lon) { window.open(url, '_blank'); window.open('https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=' + lat + ',' + lon, '_blank'); }
+
+    function createIconHTML(shape, fill, stroke, inDist, cat) {
+        let svg = '';
+        if (shape === 'triangle') svg = `<svg width="22" height="22" viewBox="0 0 24 24"><polygon points="12,2 24,22 0,22" fill="${inDist?'#e9ecef':'transparent'}" stroke="${inDist?'#adb5bd':'#1434c4'}" stroke-width="2.5"/></svg>`;
+        else if (shape === 'square') svg = `<svg width="14" height="14" viewBox="0 0 24 24"><rect x="2" y="2" width="20" height="20" fill="${fill}" stroke="${stroke}" stroke-width="2"/></svg>`;
+        else if (shape === 'star') svg = `<svg width="20" height="20" viewBox="0 0 24 24"><polygon points="12,2 15,9 22,9 16,14 18,21 12,17 6,21 8,14 2,9 9,9" fill="${inDist?'#e9ecef':'#fcae12'}" stroke="${stroke}" stroke-width="1.5"/></svg>`;
+        else svg = `<svg width="14" height="14" viewBox="0 0 24 24"><circle cx="12" cy="12" r="11" fill="${fill}" stroke="${inDist?'#adb5bd':'transparent'}" stroke-width="1"/></svg>`;
+        return L.divIcon({ className: `custom-leaflet-icon cat-${cat}`, html: `<div style="display:flex; justify-content:center; align-items:center; width:100%; height:100%;">${svg}</div>`, iconSize: [22, 22], iconAnchor: [11, 11], popupAnchor: [0, -11] });
+    }
+
+    function createCustomIcon(prefixType, category, inDist) {
+        let shape = 'circle'; const p = prefixType.toUpperCase();
+        if (p.startsWith('CR-') || p.includes('CEMETERY')) shape = 'triangle';
+        else if (p.startsWith('HB-') || p.includes('BRIDGE')) shape = 'square';
+        else if (p.startsWith('NR-') || category === 'listed') shape = 'star';
+        
+        let fill = inDist ? '#e9ecef' : (CUSTOM_COLORS[category] || CUSTOM_COLORS["other"]);
+        let stroke = inDist ? '#adb5bd' : '#333';
+        return createIconHTML(shape, fill, stroke, inDist, category);
+    }
+
+    function createLiveIcon(geojson, prefixType) {
+        const props = geojson.properties;
+        const shaard = props.SHAARD_ID || props.shaard_id || props.Site_Number || props.SITE_NUMBER || prefixType;
+        const cat = extractRatingCategory(shaard, props);
+        return createCustomIcon(shaard, cat, false); // Live layers don't calculate inDist natively to save performance
+    }
+
+    function createLivePopup(layer, titlePrefix) {
+        const props = layer.feature.properties;
+        const shaard = props.SHAARD_ID || props.shaard_id || props.Site_Number || props.SITE_NUMBER || "Unknown ID";
+        const name = props.HISTORICNAME || props.Historic_Name || props.historicname || props.Name || props.NAME || "Unknown Name";
+        const cat = extractRatingCategory(shaard, props);
+        const ratingLabel = props.RATING || props.Rating || props.rating || props.STATUS || "Other";
+        const displayRating = cat === 'listed' ? 'Listed' : ratingLabel;
+        const badgeColor = CUSTOM_COLORS[cat] || CUSTOM_COLORS["other"];
+        return `<div style="font-size:14px;"><strong>${shaard} (${titlePrefix})</strong><br>${name}<br>Rating: <span class="rating-badge" style="background-color: ${badgeColor}; border:none;">${displayRating}</span><br><br><button class="check-btn" style="padding:4px 8px; font-size:11px;" onclick="openPropertyTabs('${getShaardUrl(shaard)}', ${layer.getLatLng().lat}, ${layer.getLatLng().lng})">Check Property</button></div>`;
+    }
+
+    // --- Search Tool ---
+    async function searchLocation() {
+        const query = document.getElementById('map-search-input').value.trim() || document.getElementById('buffer-search').value.trim(); 
+        if(!query) return;
+        const coordsMatch = query.match(/^-?\d+(\.\d+)?,\s*-?\d+(\.\d+)?$/);
+        if (coordsMatch) { setBufferCenter(query.split(',').map(n => parseFloat(n.trim()))); return; }
+        try {
+            const res = await fetch(`https://nominatim.openstreetmap.org/search?format=json&q=${encodeURIComponent(query)}`); const data = await res.json();
+            if (data.length > 0) { setBufferCenter([parseFloat(data[0].lat), parseFloat(data[0].lon)]); document.getElementById('buffer-widget').style.display='block'; } 
+            else { alert('Address not found.'); }
+        } catch (e) { alert('Search failed.'); }
+    }
+
+    function toggleBufferPinMode() {
+        isBufferPinMode = !isBufferPinMode;
+        const btn = document.getElementById('buffer-pin-btn'); const mapContainer = document.getElementById('map');
+        if(isBufferPinMode) { btn.classList.add('active'); mapContainer.classList.add('crosshair-cursor-enabled'); document.getElementById('buffer-status').innerText = 'Click map...'; } 
+        else { btn.classList.remove('active'); mapContainer.classList.remove('crosshair-cursor-enabled'); document.getElementById('buffer-status').innerText = ''; }
+    }
+
+    function setBufferCenter(latlng) { currentBufferCenter = latlng; map.setView(latlng, 15); fetchBufferData(); }
+    
+    function clearBuffer() {
+        currentBufferCenter = null; currentBufferRadiusMeters = 0; if(bufferLayer) bufferLayer.clearLayers();
+        globalTableData = []; renderTable();
+        document.getElementById('buffer-status').innerText = 'Click the pin, then click on the map to set APE center.'; document.getElementById('buffer-search').value = ''; document.getElementById('map-search-input').value = '';
+        if(isBufferPinMode) toggleBufferPinMode();
+    }
+
+    // --- Legend Handling ---
+    function initLegend() {
+        const legend = L.control({position: 'bottomright'});
+        legend.onAdd = function () {
+            var div = L.DomUtil.create('div', 'info legend');
+            div.id = 'map-legend';
+            div.innerHTML = `
+              <div class="legend-header" onclick="document.getElementById('legend-content').classList.toggle('collapsed')"><span>Legend</span><span style="font-size:16px;">+/-</span></div>
+              <div id="legend-content" class="legend-content">
+                  <div id="legend-empty-msg" style="display:none; font-style:italic; color:#888;">No features in current view.</div>
+                  <div id="legend-section-cr" class="legend-section"><h4>Cemeteries</h4><div class="legend-item"><svg width="16" height="16" viewBox="0 0 24 24" style="margin-right:8px; overflow:visible;"><polygon points="12,2 22,20 2,20" fill="transparent" stroke="#1434c4" stroke-width="2.5"/></svg></div></div>
+                  <div id="legend-section-survey" class="legend-section"><h4>County Survey Sites</h4><div class="legend-item"><span class="legend-circle" style="background:${CUSTOM_COLORS["contributing"]}"></span> Contributing</div><div class="legend-item"><span class="legend-circle" style="background:${CUSTOM_COLORS["notable"]}"></span> Notable</div><div class="legend-item"><span class="legend-circle" style="background:${CUSTOM_COLORS["outstanding"]}"></span> Outstanding</div><div class="legend-item"><span class="legend-circle" style="background:${CUSTOM_COLORS["non-contributing"]}"></span> Non-Contributing</div><div class="legend-item"><span class="legend-circle" style="background:${CUSTOM_COLORS["demolished"]}"></span> Demolished</div><div class="legend-item"><span class="legend-circle" style="background:${CUSTOM_COLORS["other"]}"></span> Other</div></div>
+                  <div id="legend-section-hb" class="legend-section"><h4>Historic Bridges</h4><div class="legend-item"><span class="legend-square" style="background:${CUSTOM_COLORS["contributing"]}"></span> Contributing</div><div class="legend-item"><span class="legend-square" style="background:${CUSTOM_COLORS["notable"]}"></span> Notable</div><div class="legend-item"><span class="legend-square" style="background:${CUSTOM_COLORS["outstanding"]}"></span> Outstanding</div><div class="legend-item"><span class="legend-square" style="background:${CUSTOM_COLORS["non-contributing"]}"></span> Non-Contributing</div><div class="legend-item"><span class="legend-square" style="background:${CUSTOM_COLORS["demolished"]}"></span> Demolished</div><div class="legend-item"><span class="legend-square" style="background:${CUSTOM_COLORS["other"]}"></span> Not Rated</div></div>
+                  <div id="legend-section-nr" class="legend-section"><h4>National Register Sites</h4><div class="legend-item"><svg width="18" height="18" viewBox="0 0 24 24" style="margin-right:6px;"><polygon points="12,2 15,9 22,9 16,14 18,21 12,17 6,21 8,14 2,9 9,9" fill="#fcae12" stroke="#333" stroke-width="1.5"/></svg></div></div>
+                  <div id="legend-section-districts" class="legend-section"><h4>National Register Historic Districts</h4><div class="legend-item"><svg width="20" height="20" viewBox="0 0 24 24" style="margin-right:6px;"><polygon points="2,2 22,12 22,22 2,22" fill="#9af0e9" stroke="#333" stroke-width="1"/></svg></div></div>
+              </div>
+            `;
+            L.DomEvent.disableClickPropagation(div); return div;
+        }; legend.addTo(map);
+    }
+
+    function updateDynamicLegend() {
+        if (!map) return; const bounds = map.getBounds();
+        let hCR = false, hHB = false, hNR = false, hSurvey = false, hDist = false;
+
+        if(markerLayer) markerLayer.eachLayer(l => { if (bounds.contains(l.getLatLng())) { const p = l.getPopup().getContent(); if(p.includes('CR-')) hCR=true; else if(p.includes('HB-')) hHB=true; else if(p.includes('NR-')) hNR=true; else hSurvey=true; }});
+        if(districtLayer && districtLayer.getLayers().length > 0) {
+            districtLayer.eachLayer(l => { if (bounds.intersects(l.getBounds())) hDist = true; });
+        }
+
+        let liveOn = false;
+        map.eachLayer(layer => {
+            if (layer.options && layer.options.url) {
+                const u = layer.options.url;
+                if(u.includes("HistoricStructures_1/FeatureServer/0") || u.includes("HistoricStructures_1/FeatureServer/1")) { hCR = true; liveOn = true; }
+                if(u.includes("HistoricStructures_1/FeatureServer/2")) { hSurvey = true; liveOn = true; }
+                if(u.includes("HistoricStructures_1/FeatureServer/3") || u.includes("Bridges_RO")) { hHB = true; liveOn = true; }
+                if(u.includes("NRHP_1")) { hNR = true; liveOn = true; }
+            }
+        });
+
+        document.getElementById('legend-section-cr').style.display = hCR ? 'block' : 'none';
+        document.getElementById('legend-section-hb').style.display = hHB ? 'block' : 'none';
+        document.getElementById('legend-section-nr').style.display = hNR ? 'block' : 'none';
+        document.getElementById('legend-section-survey').style.display = hSurvey ? 'block' : 'none';
+        document.getElementById('legend-section-districts').style.display = hDist ? 'block' : 'none';
+        document.getElementById('legend-empty-msg').style.display = (!hCR && !hHB && !hNR && !hSurvey && !hDist && !liveOn) ? 'block' : 'none';
+    }
+  </script>
+</body>
+</html>

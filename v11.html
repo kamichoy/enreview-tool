@@ -1,0 +1,1551 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>EnReviews Dashboard v11</title>
+
+<!-- Leaflet CSS -->
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin=""/>
+
+<!-- Leaflet & Esri Leaflet -->
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
+<script src="https://unpkg.com/esri-leaflet@3.0.12/dist/esri-leaflet.js"></script>
+<script src="https://unpkg.com/esri-leaflet-raster@3.0.1/dist/esri-leaflet-raster.js"></script>
+<script src="https://unpkg.com/@turf/turf@6/turf.min.js"></script>
+
+<style>
+  :root {
+    --primary: #0d6efd; --primary-dark: #0b5ed7;
+    --tool: #0b9e3f; --tool-dark: #098434;
+    --accent-purple: #6f42c1;
+    --danger: #dc3545; --danger-dark: #bb2d3b;
+    --bg: #f4f7f6; --panel: #ffffff; --border: #e6eaed;
+    --text: #2c3e50; --text-muted: #8a94a3;
+    --sidebar-w: 310px;
+    --results-w: 360px;
+  }
+
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; height: 100%; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; background: var(--bg); color: var(--text); overflow: hidden; }
+
+  .app { display: flex; flex-direction: column; height: 100vh; }
+
+  /* Top Bar */
+  .top-bar { display: flex; align-items: baseline; gap: 10px; background: white; padding: 12px 20px; box-shadow: 0 2px 8px rgba(0,0,0,0.05); z-index: 1200; position: relative; flex: 0 0 auto; }
+  .top-bar h1 { margin: 0; font-size: 1.25em; font-weight: 700; }
+  .top-bar .subtitle { font-size: 0.8em; color: var(--text-muted); }
+
+  /* Workspace: sidebar + main column */
+  .workspace { flex: 1; display: flex; min-height: 0; }
+
+  /* ---------------- SIDEBAR ---------------- */
+  .sidebar { width: var(--sidebar-w); flex: 0 0 var(--sidebar-w); background: var(--panel); border-right: 1px solid var(--border); overflow-y: auto; display: flex; flex-direction: column; }
+  .side-section { padding: 14px 16px; border-bottom: 1px solid var(--border); }
+  .side-section h3 { margin: 0 0 10px; font-size: 0.72em; text-transform: uppercase; letter-spacing: 0.06em; color: var(--text-muted); font-weight: 700; display: flex; align-items: center; gap: 6px; }
+
+  /* Search */
+  .search-row { display: flex; gap: 6px; }
+  .search-row input { flex: 1; padding: 8px 10px; border: 1px solid #ced4da; border-radius: 6px; font-size: 13px; outline: none; }
+  .search-row input:focus { border-color: var(--primary); }
+  .search-row button { background: var(--tool); color: white; border: none; border-radius: 6px; padding: 0 12px; cursor: pointer; font-size: 15px; }
+  .search-row button:hover { background: var(--tool-dark); }
+  .search-hint { font-size: 11px; color: var(--text-muted); margin-top: 6px; line-height: 1.4; }
+
+  /* Spatial filter */
+  .btn { padding: 9px 14px; cursor: pointer; border: none; border-radius: 6px; font-weight: 600; font-size: 0.85em; transition: all 0.15s; display: inline-flex; align-items: center; justify-content: center; gap: 6px; width: 100%; }
+  .btn-set-location { background: white; color: var(--tool); border: 1.5px solid var(--tool); }
+  .btn-set-location:hover { background: #eafbf1; }
+  .btn-set-location.active { background: var(--tool); color: white; }
+  .btn-set-location:disabled { opacity: 0.4; cursor: not-allowed; background: white; }
+  .buffer-mode-group { display: flex; flex-direction: column; gap: 6px; margin-bottom: 8px; }
+  .btn-danger-outline { background: white; color: var(--danger); border: 1.5px solid var(--danger); }
+  .btn-danger-outline:hover { background: #fdeeee; }
+  .btn-purple-outline { background: white; color: var(--accent-purple); border: 1.5px solid var(--accent-purple); margin-bottom: 10px; }
+  .btn-purple-outline:hover { background: #f4effc; }
+  .btn-purple-outline.active { background: var(--accent-purple); color: white; }
+
+  .buffer-status { font-size: 11px; color: var(--text-muted); margin: 8px 0; min-height: 14px; }
+
+  .radius-row { display: flex; gap: 8px; margin: 10px 0; }
+  .radius-row input[type="number"] { width: 70px; padding: 7px 8px; border: 1px solid #ced4da; border-radius: 6px; font-size: 13px; }
+  .radius-row select { flex: 1; padding: 7px 8px; border: 1px solid #ced4da; border-radius: 6px; font-size: 13px; cursor: pointer; }
+
+  .buffer-summary { background: #f8f9fa; border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px; font-size: 12.5px; margin: 10px 0; }
+  .buffer-summary-row { display: flex; justify-content: space-between; padding: 2px 0; }
+  .buffer-summary-row .label { color: var(--text-muted); }
+  .buffer-summary-row .value { font-weight: 600; }
+
+  .stats-list { margin: 8px 0; }
+  .stat-row { display: flex; align-items: center; gap: 8px; padding: 5px 4px; border-radius: 5px; cursor: pointer; font-size: 12.5px; user-select: none; transition: background 0.15s; }
+  .stat-row:hover { background: #f1f3f5; }
+  .stat-row.inactive { opacity: 0.4; }
+  .stat-dot { width: 10px; height: 10px; border-radius: 50%; flex: 0 0 auto; }
+  .stat-name { flex: 1; }
+  .stat-count { font-weight: 700; }
+
+  /* Live layers */
+  .zoom-warning { display: none; align-items: center; gap: 6px; background: #fff3cd; color: #7a5b00; border: 1px solid #ffe69c; border-radius: 6px; padding: 7px 9px; font-size: 11.5px; margin-bottom: 10px; }
+  .live-layer-row { display: flex; align-items: center; gap: 8px; padding: 5px 2px; font-size: 12.5px; }
+  .live-layer-row input[type="checkbox"] { width: 15px; height: 15px; cursor: pointer; accent-color: var(--accent-purple); }
+  .live-layer-row label { cursor: pointer; flex: 1; }
+  .layer-group-row { display: flex; gap: 6px; margin-bottom: 10px; }
+  .layer-group-row .btn { width: auto; flex: 1; padding: 7px 4px; font-size: 0.78em; }
+  .live-layer-group-title { font-size: 10.5px; text-transform: uppercase; letter-spacing: 0.05em; color: var(--text-muted); font-weight: 700; margin: 10px 0 4px; }
+
+  /* Legend */
+  .legend-section { margin-bottom: 10px; }
+  .legend-section h4 { margin: 0 0 5px; font-size: 11px; font-weight: 700; color: var(--text-muted); }
+  .legend-item { display: flex; align-items: center; margin-bottom: 3px; font-size: 11.5px; color: #555; gap: 6px; }
+  .legend-circle { width: 11px; height: 11px; border-radius: 50%; display: inline-block; flex: 0 0 auto; }
+  .legend-square { width: 11px; height: 11px; border: 1px solid #333; display: inline-block; flex: 0 0 auto; }
+  .legend-empty { font-style: italic; color: #aaa; font-size: 11.5px; }
+
+  /* ---------------- MAP COLUMN ---------------- */
+  .main-col { flex: 1; display: flex; flex-direction: column; min-width: 0; }
+  #map { flex: 1; min-height: 0; background: #e5e3df; }
+  .leaflet-container.crosshair-cursor-enabled { cursor: crosshair !important; }
+
+  /* ---------------- RESULTS PANEL (right side, mirrors the sidebar) ---------------- */
+  .results-resizer { width: 6px; flex: 0 0 6px; cursor: col-resize; background: transparent; position: relative; z-index: 10; }
+  .results-resizer::after { content: ""; position: absolute; top: 0; bottom: 0; left: 2px; width: 2px; background: var(--border); transition: background 0.15s; }
+  .results-resizer:hover::after, .results-resizer.dragging::after { background: var(--primary); }
+  .results-panel { width: var(--results-w); flex: 0 0 var(--results-w); background: var(--panel); display: flex; flex-direction: column; overflow: hidden; min-width: 280px; max-width: 700px; }
+  .results-header { padding: 14px 16px 10px; border-bottom: 1px solid var(--border); }
+  .results-header-top { display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; }
+  .results-header-top h3 { margin: 0; font-size: 0.95em; font-weight: 700; }
+  .pill-container { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
+  .filter-pill { padding: 3px 10px; border-radius: 20px; font-size: 0.76em; font-weight: 600; cursor: pointer; border: 1.5px solid var(--pill-color); background: white; color: var(--text); transition: all 0.15s; user-select: none; }
+  .filter-pill.active { background: var(--pill-color); color: white; }
+  .filter-pill.pill-quick { border-style: dashed; }
+  .district-switch-container { background: #f8f9fa; border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; margin-bottom: 8px; }
+  .district-switch { display: flex; align-items: center; gap: 8px; cursor: pointer; font-size: 0.82em; font-weight: 600; user-select: none; }
+  .district-switch input[type="checkbox"] { display: none; }
+  .district-switch-slider { width: 34px; height: 18px; flex: 0 0 auto; background: #ccc; border-radius: 10px; position: relative; transition: background 0.15s; }
+  .district-switch-slider::before { content: ""; position: absolute; width: 14px; height: 14px; top: 2px; left: 2px; border-radius: 50%; background: white; transition: transform 0.15s; }
+  .district-switch input:checked + .district-switch-slider { background: var(--accent-purple); }
+  .district-switch input:checked + .district-switch-slider::before { transform: translateX(16px); }
+  .district-switch-note { font-size: 11px; color: var(--text-muted); margin-top: 6px; line-height: 1.4; }
+  .sort-select { width: 100%; padding: 6px 10px; border-radius: 6px; border: 1px solid #ced4da; font-size: 0.82em; outline: none; cursor: pointer; }
+
+  .results-list { flex: 1; overflow-y: auto; padding: 10px; }
+  .result-card { border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px; margin-bottom: 8px; cursor: pointer; transition: box-shadow 0.15s, background 0.15s; background: white; }
+  .result-card:hover { box-shadow: 0 2px 8px rgba(0,0,0,0.08); background: #fbfdff; }
+  .result-card.reviewed-row { opacity: 0.45; }
+  .result-card.reviewed-row .result-name { text-decoration: line-through; text-decoration-color: #c1c9d0; }
+  .result-card-top { display: flex; justify-content: space-between; align-items: center; margin-bottom: 4px; }
+  .result-id { font-weight: 700; font-size: 0.85em; }
+  .result-name { font-size: 0.85em; margin-bottom: 6px; }
+  .result-meta { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-bottom: 8px; }
+  .result-actions { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  .done-checkbox { width: 17px; height: 17px; cursor: pointer; accent-color: #198754; }
+  .check-btn { background: var(--primary); color: white; border: none; padding: 5px 11px; border-radius: 5px; cursor: pointer; font-weight: 700; font-size: 0.82em; }
+  .check-btn:hover { background: var(--primary-dark); }
+  .rating-badge { padding: 3px 8px; border-radius: 12px; font-size: 0.78em; font-weight: 700; color: white; border: 1px solid rgba(0,0,0,0.1); }
+  .district-tag { background: var(--accent-purple); color: white; padding: 2px 7px; border-radius: 4px; font-size: 0.78em; font-weight: 600; }
+  .info-panel { background: #f8f9fa; border: 1px solid var(--border); border-radius: 6px; padding: 6px 8px; font-size: 0.75em; margin-bottom: 6px; }
+  .info-panel-row { display: flex; justify-content: space-between; gap: 8px; padding: 1px 0; }
+  .info-panel-row .label { color: var(--text-muted); }
+  .info-panel-row .value { font-weight: 600; text-align: right; }
+  .bridge-note { font-size: 11px; color: var(--text-muted); font-style: italic; margin-bottom: 6px; }
+  .empty-state { text-align: center; padding: 30px 16px; color: #888; font-style: italic; }
+  .empty-state h3 { font-size: 1em; }
+  .empty-state p { font-size: 0.85em; }
+
+  /* Marker hover pulse */
+  .marker-pulse { animation: markerPulse 0.7s ease-in-out infinite; filter: drop-shadow(0 0 5px rgba(13,110,253,0.85)); }
+  @keyframes markerPulse { 0%,100% { transform: scale(1); } 50% { transform: scale(1.35); } }
+
+  /* GLOBAL CSS FILTERING (syncs map markers + table rows) */
+  body.hide-outstanding .cat-outstanding { display: none !important; }
+  body.hide-notable .cat-notable { display: none !important; }
+  body.hide-contributing .cat-contributing { display: none !important; }
+  body.hide-non-contributing .cat-non-contributing { display: none !important; }
+  body.hide-listed .cat-listed { display: none !important; }
+  body.hide-demolished .cat-demolished { display: none !important; }
+  body.hide-other .cat-other { display: none !important; }
+  body.hide-nrhpEligible .cat-nrhpEligible { display: none !important; }
+  body.hide-nrhpNotEligible .cat-nrhpNotEligible { display: none !important; }
+  body.hide-inDistrict .type-survey.in-district-item { display: none !important; }
+
+  ::-webkit-scrollbar { width: 9px; height: 9px; }
+  ::-webkit-scrollbar-thumb { background: #d3d9de; border-radius: 5px; }
+</style>
+</head>
+<body>
+
+<div class="app">
+
+  <!-- Top Bar -->
+  <div class="top-bar">
+    <h1>EnReview Dashboard</h1>
+  </div>
+
+  <!-- Workspace -->
+  <div class="workspace">
+
+    <!-- ============ SIDEBAR ============ -->
+    <div class="sidebar">
+
+      <!-- Search -->
+      <div class="side-section">
+        <h3>🔍 Search</h3>
+        <div class="search-row">
+          <input type="text" id="search-input" placeholder="Address, lat/lon, or ID..." onkeypress="if(event.key==='Enter') Search.run()">
+          <button onclick="Search.run()">🔍</button>
+        </div>
+        <div class="search-hint">Also accepts HB-####, CR-####, NR-####, IHSSI ###-###-#####, NBI:#####, or DES:#######</div>
+      </div>
+
+      <!-- Spatial Filter -->
+      <div class="side-section">
+        <h3>🎯 Buffer Tool</h3>
+        <div class="buffer-mode-group">
+          <button id="use-search-pin-btn" class="btn btn-set-location" onclick="Buffer.useSearchPin()" disabled>🔍 Use Search Result</button>
+          <button id="set-location-btn" class="btn btn-set-location" onclick="Buffer.togglePinMode()">🖱️ Pin on Map</button>
+          <button id="draw-polygon-btn" class="btn btn-set-location" onclick="Buffer.togglePolygonMode()">⬠ Draw Polygon</button>
+        </div>
+        <div id="buffer-status" class="buffer-status">Search an address, pin the map, or draw a polygon to set the buffer center.</div>
+
+        <div class="radius-row">
+          <input type="number" id="buffer-distance" value="1" min="0" step="any" oninput="Buffer.onRadiusChange()">
+          <select id="buffer-unit" onchange="Buffer.onRadiusChange()">
+            <option value="Miles" selected>Miles</option>
+            <option value="Feet">Feet</option>
+            <option value="Meters">Meters</option>
+          </select>
+        </div>
+
+        <div class="buffer-summary">
+          <div class="buffer-summary-row"><span class="label">Center</span><span class="value" id="summary-center">—</span></div>
+          <div class="buffer-summary-row"><span class="label">Radius</span><span class="value" id="summary-radius">—</span></div>
+          <div class="buffer-summary-row"><span class="label">Results</span><span class="value" id="summary-results">—</span></div>
+        </div>
+
+        <div class="stats-list" id="stats-list"></div>
+
+        <button class="btn btn-danger-outline" onclick="Buffer.clear()">Clear Filter</button>
+      </div>
+
+      <!-- Live Layers -->
+      <div class="side-section">
+        <h3>👁️ Live Layers</h3>
+        <div class="layer-group-row">
+          <button id="toggle-dhpa-btn" class="btn btn-purple-outline" onclick="LiveLayers.toggleGroup('dhpa')">DHPA</button>
+          <button id="toggle-indot-btn" class="btn btn-purple-outline" onclick="LiveLayers.toggleGroup('indot')">INDOT</button>
+          <button id="toggle-all-layers-btn" class="btn btn-purple-outline" onclick="LiveLayers.toggleGroup('all')">All</button>
+        </div>
+        <div id="zoom-warning" class="zoom-warning">⚠️ Zoom to 14+ to load live features.</div>
+        <div class="live-layer-group-title">DHPA Data</div>
+        <div id="live-layers-list-dhpa"></div>
+        <div class="live-layer-group-title">INDOT Data</div>
+        <div id="live-layers-list-indot"></div>
+      </div>
+
+      <!-- Legend -->
+      <div class="side-section" style="border-bottom:none;">
+        <h3>Legend</h3>
+        <div id="legend-content">
+          <div id="legend-empty-msg" class="legend-empty">No features currently shown.</div>
+          <div id="legend-section-cr" class="legend-section" style="display:none;"><h4>Cemeteries</h4><div class="legend-item"><svg width="14" height="14" viewBox="0 0 24 24" style="overflow:visible;"><polygon points="12,2 22,20 2,20" fill="transparent" stroke="#1434c4" stroke-width="2.5"/></svg> Cemetery</div></div>
+          <div id="legend-section-survey" class="legend-section" style="display:none;"><h4>County Survey Sites</h4></div>
+          <div id="legend-section-hb" class="legend-section" style="display:none;"><h4>Historic Bridges</h4></div>
+          <div id="legend-section-selectbridges" class="legend-section" style="display:none;"><h4>Select Bridges</h4><div class="legend-item"><svg width="16" height="18" viewBox="0 0 22 24" style="overflow:visible;"><line x1="3" y1="1" x2="3" y2="23" stroke="#333" stroke-width="2"/><path d="M3 2 L19 7 L3 12 Z" fill="#e74c3c" stroke="#333" stroke-width="1"/></svg> Select Bridge</div></div>
+          <div id="legend-section-nonselectbridges" class="legend-section" style="display:none;"><h4>Non-Select Bridges</h4><div class="legend-item"><svg width="16" height="18" viewBox="0 0 22 24" style="overflow:visible;"><line x1="3" y1="1" x2="3" y2="23" stroke="#333" stroke-width="2"/><path d="M3 2 L19 7 L3 12 Z" fill="#2ecc71" stroke="#333" stroke-width="1"/></svg> Non-Select Bridge</div></div>
+          <div id="legend-section-nr" class="legend-section" style="display:none;"><h4>National Register Sites</h4><div class="legend-item"><svg width="16" height="16" viewBox="0 0 24 24"><polygon points="12,2 15,9 22,9 16,14 18,21 12,17 6,21 8,14 2,9 9,9" fill="#fcae12" stroke="#333" stroke-width="1.5"/></svg> Listed</div></div>
+          <div id="legend-section-districts" class="legend-section" style="display:none;"><h4>NR Historic Districts</h4><div class="legend-item"><svg width="18" height="18" viewBox="0 0 24 24"><polygon points="2,2 22,12 22,22 2,22" fill="#9af0e9" stroke="#333" stroke-width="1"/></svg> District Boundary</div></div>
+          <div id="legend-section-nreligible" class="legend-section" style="display:none;"><h4>Determined NRHP Eligible</h4><div class="legend-item"><svg width="16" height="16" viewBox="0 0 24 24"><rect x="2" y="2" width="20" height="20" fill="#000000" fill-opacity="0.25" stroke="#000000" stroke-width="2"/></svg> Determined NRHP Eligible</div></div>
+          <div id="legend-section-croproject" class="legend-section" style="display:none;"><h4>Project Area</h4><div class="legend-item"><svg width="16" height="16" viewBox="0 0 24 24"><rect x="2" y="2" width="20" height="20" fill="#005ce6" fill-opacity="0.25" stroke="#005ce6" stroke-width="2"/></svg> Project Area</div></div>
+          <div id="legend-section-generalpolygon" class="legend-section" style="display:none;"><h4>Determined Not NRHP Eligible</h4><div class="legend-item"><svg width="16" height="16" viewBox="0 0 24 24"><rect x="2" y="2" width="20" height="20" fill="#ffaa00" fill-opacity="0.25" stroke="#ffaa00" stroke-width="2"/></svg> Determined Not NRHP Eligible</div></div>
+          <div id="legend-section-ape" class="legend-section" style="display:none;"><h4>Area of Potential Effect (APE)</h4><div class="legend-item"><svg width="16" height="16" viewBox="0 0 24 24"><rect x="2" y="2" width="20" height="20" fill="#ff0000" fill-opacity="0.25" stroke="#ff0000" stroke-width="2"/></svg> Area of Potential Effect (APE)</div></div>
+        </div>
+      </div>
+
+    </div>
+
+    <!-- ============ MAP COLUMN ============ -->
+    <div class="main-col">
+      <div id="map"></div>
+    </div>
+
+    <!-- ============ RESIZE HANDLE ============ -->
+    <div class="results-resizer" id="results-resizer" title="Drag to resize"></div>
+
+    <!-- ============ RESULTS PANEL ============ -->
+    <div class="results-panel">
+      <div class="results-header">
+        <div class="results-header-top">
+          <h3>Results</h3>
+        </div>
+        <div class="pill-container" id="filter-pills"></div>
+        <div id="district-switch-container" class="district-switch-container" style="display:none;">
+          <label class="district-switch">
+            <input type="checkbox" id="district-switch-input" checked onchange="Filters.toggleDistrict(this.checked)">
+            <span class="district-switch-slider"></span>
+            <span class="district-switch-label">In Historic District</span>
+          </label>
+          <div class="district-switch-note">Only filters County Survey dots — Eligible/Not Eligible determinations and bridges are always shown regardless of this switch.</div>
+        </div>
+        <select id="sort-data" class="sort-select" onchange="Table.render()">
+          <option value="default">Sort: Survey Number</option>
+          <option value="rating_desc">Sort: Rating (High → Low)</option>
+          <option value="rating_asc">Sort: Rating (Low → High)</option>
+        </select>
+      </div>
+      <div class="results-list" id="dashboard">
+        <div class="empty-state">
+          <h3>Ready for Analysis</h3>
+          <p>Pin a <b>location</b> on the map to begin.</p>
+        </div>
+      </div>
+    </div>
+
+  </div>
+</div>
+
+<script>
+// =====================================================================
+// CONSTANTS & STATE
+// =====================================================================
+const CUSTOM_COLORS = {
+  "contributing":     "#bc00e1",
+  "notable":          "#42d50b",
+  "outstanding":      "#f23214",
+  "non-contributing": "#0db0f1",
+  "listed":           "#fcae12",
+  "demolished":       "#383838",
+  "other":            "#f7e802",
+  "nrhpEligible":     "#000000",
+  "nrhpNotEligible":  "#ffaa00"
+};
+
+const CAT_LABELS = {
+  outstanding: "Outstanding", notable: "Notable", contributing: "Contributing",
+  "non-contributing": "Non-Contributing", listed: "Listed (NR)", demolished: "Demolished", other: "Other",
+  nrhpEligible: "Determined NRHP Eligible", nrhpNotEligible: "Determined Not NRHP Eligible"
+};
+
+const DISTRICT_PILL = { key: 'inDistrict', label: 'In Historic District', color: '#6f42c1' };
+
+const MIN_LIVE_ZOOM = 14;
+
+// key -> { url, shape, points(bool), group: 'dhpa'|'indot' }
+const LAYER_DEFS = {
+  cemeteries:        { url: 'https://gisdata.in.gov/server/rest/services/Hosted/HistoricStructures_1/FeatureServer/0', label: 'Cemeteries',        shape: 'triangle', points: true,  group: 'dhpa' },
+  survey:            { url: 'https://gisdata.in.gov/server/rest/services/Hosted/HistoricStructures_1/FeatureServer/2', label: 'County Survey',      shape: 'circle',   points: true,  group: 'dhpa' },
+  bridges:           { url: 'https://gisdata.in.gov/server/rest/services/Hosted/HistoricStructures_1/FeatureServer/3', label: 'Historic Bridges',   shape: 'square',   points: true,  group: 'dhpa' },
+  nrSites:           { url: 'https://gisdata.in.gov/server/rest/services/Hosted/NRHP_1/FeatureServer/4',               label: 'NR Sites',           shape: 'star',     points: true,  group: 'dhpa' },
+  nrDistricts:       { url: 'https://gisdata.in.gov/server/rest/services/Hosted/NRHP_1/FeatureServer/5',               label: 'NR Districts',       shape: 'polygon',  points: false, group: 'dhpa' },
+  selectBridges:     { url: 'https://gisdata.in.gov/server/rest/services/Hosted/Select_Bridges_RO/FeatureServer/8',    label: 'Select Bridges',     shape: 'flag-red', points: true,  group: 'indot' },
+  nonSelectBridges:  { url: 'https://gisdata.in.gov/server/rest/services/Hosted/Non_Select_Bridges_RO/FeatureServer/0',label: 'Non-Select Bridges', shape: 'flag-green', points: true, group: 'indot' },
+  // INDOT CRO Survey — polygon boundary layers, transparent fill + colored outline (matches source renderer)
+  nrEligible:        { url: 'https://gis.indot.in.gov/ro/rest/services/DOT/CRO_SurveyPublic/MapServer/0', label: 'Determined NRHP Eligible',       points: false, group: 'indot', color: '#000000' },
+  croProjectArea:    { url: 'https://gis.indot.in.gov/ro/rest/services/DOT/CRO_SurveyPublic/MapServer/1', label: 'Project Area',                    points: false, group: 'indot', color: '#005ce6' },
+  generalPolygon:    { url: 'https://gis.indot.in.gov/ro/rest/services/DOT/CRO_SurveyPublic/MapServer/2', label: 'Determined Not NRHP Eligible',    points: false, group: 'indot', color: '#ffaa00' },
+  ape:               { url: 'https://gis.indot.in.gov/ro/rest/services/DOT/CRO_SurveyPublic/MapServer/3', label: 'Area of Potential Effect (APE)',  points: false, group: 'indot', color: '#ff0000' }
+};
+
+const LAYER_GROUPS = {
+  dhpa: Object.keys(LAYER_DEFS).filter(k => LAYER_DEFS[k].group === 'dhpa'),
+  indot: Object.keys(LAYER_DEFS).filter(k => LAYER_DEFS[k].group === 'indot')
+};
+
+let map = null;
+let markerLayer = null, bufferLayer = null, districtLayer = null, indotResultLayer = null;
+let liveLayers = {};                      // key -> L.esri.featureLayer instance
+let liveLayerState = {};                  // key -> boolean (user wants it on)
+let isBufferPinMode = false;
+let searchPinLayer = null;                // holds the search-result pin (independent of buffer center)
+let searchPinLatLng = null;
+let isPolygonMode = false;
+let polygonPoints = [];
+let polygonPreviewLayer = null;
+let currentBufferCenter = null;
+let currentBufferMode = 'point';          // 'point' (circle around a location) | 'polygon' (true offset buffer around a sketch)
+let currentBufferSketch = null;           // turf polygon (lon/lat) of the raw sketch, for polygon mode
+let currentBufferGeometry = null;         // turf-buffered polygon actually used to query + draw, for polygon mode
+let currentBufferRadiusMeters = 0;
+let globalTableData = [];                 // buffer query results
+let liveDistrictFeatures = [];            // GeoJSON polygons found near current buffer
+let hiddenCats = new Set();               // categories currently filtered out
+let markerRegistry = {};                  // shaard -> L.marker
+let rowRegistry = {};                     // shaard -> <tr> element
+let radiusDebounceTimer = null;
+
+window.onload = function () { initApp(); };
+
+function initApp() {
+  Layers.initMap();
+  Layers.initLiveLayers();
+  LiveLayers.render();
+  Table.renderStatPlaceholder();
+  Filters.updateAvailable();
+  Legend.update();
+  PanelResizer.init();
+}
+
+// =====================================================================
+// UTILITY
+// =====================================================================
+const Utility = {
+  extractRatingCategory(shaard, props) {
+    if (String(shaard).toUpperCase().startsWith('NR-')) return 'listed';
+    const raw = props.RATING || props.Rating || props.rating || props.STATUS || props.Status || "";
+    const r = String(raw).toLowerCase();
+    if (r.includes('outstanding')) return 'outstanding';
+    if (r.includes('notable')) return 'notable';
+    if (r.includes('non-contributing')) return 'non-contributing';
+    if (r.includes('contributing')) return 'contributing';
+    if (r.includes('delisted') || r.includes('demolished')) return 'demolished';
+    return 'other';
+  },
+  getRatingWeight(cat) {
+    const order = { outstanding: 1, listed: 1.5, notable: 2, contributing: 3, "non-contributing": 4, demolished: 5, other: 99 };
+    return order[cat] || 99;
+  },
+  getDistrictName(props) {
+    // The service returns lowercase field names (e.g. "historicname"), not the
+    // display alias ("HISTORICNAME") — check every casing actually seen in the data.
+    return props.historicname || props.HISTORICNAME || props.HistoricName
+        || props.Historic_Name || props.NAME || props.Name || props.name
+        || 'Unnamed District';
+  },
+  getShaardUrl(shaard) {
+    if (!shaard) return '#';
+    const p = shaard.substring(0, 3).toUpperCase();
+    if (p === 'NR-') return 'https://shaard.dnr.in.gov/viewnatreg?snum=' + shaard;
+    if (p === 'CR-') return 'https://shaard.dnr.in.gov/viewcemetery?snum=' + shaard;
+    if (p === 'HB-') return 'https://shaard.dnr.in.gov/viewbridge?snum=' + shaard;
+    return 'https://shaard.dnr.in.gov/viewihssicounty?snum=' + shaard;
+  },
+  escapeHtml(str) {
+    return String(str).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  },
+  // The source cemetery layer carries no RATING field at all — unlike "other"
+  // properties, an unrated cemetery isn't missing data, it's just not a rated field.
+  isCemetery(shaard) {
+    return String(shaard).toUpperCase().startsWith('CR-');
+  },
+  // Select/Non-Select Bridges carry a single free-text field instead of a SHAARD ID:
+  // it's either "HB-####" (Historic Bridge record) or an embedded IHSSI survey number
+  // like "IHSSI #003-214-20617" (with inconsistent prefix/spacing) — or blank.
+  parseBridgeId(raw) {
+    const val = (raw || '').trim();
+    if (!val) return { type: 'none', id: null };
+    const hbMatch = val.match(/HB-\d+/i);
+    if (hbMatch) return { type: 'hb', id: hbMatch[0].toUpperCase() };
+    const surveyMatch = val.match(/\d{3}-\d{3}-\d+/);
+    if (surveyMatch) return { type: 'survey', id: surveyMatch[0] };
+    return { type: 'none', id: null };
+  },
+  getBridgeReportUrl(parsed) {
+    if (parsed.type === 'hb') return 'https://shaard.dnr.in.gov/viewbridge?snum=' + parsed.id;
+    if (parsed.type === 'survey') return 'https://shaard.dnr.in.gov/viewihssicounty?snum=' + parsed.id;
+    return null;
+  },
+  formatBridgeInfo(info) {
+    return this.formatInfoRows([
+      ['County Bridge #', info.countyBridgeNumber],
+      ['HB# / IHSSI#', info.hbOrIhssi],
+      ['INDOT State Bridge #', info.indotStateBridgeNumber],
+      ['Lat, Lon', (info.latitude != null && info.longitude != null) ? `${info.latitude.toFixed(5)}, ${info.longitude.toFixed(5)}` : ''],
+      ['NBI Number', info.nbiNumber]
+    ]);
+  },
+  // Generic label/value panel — rows is [[label, value], ...]; blank values are dropped.
+  formatInfoRows(rows) {
+    const filled = rows.filter(([, v]) => v);
+    if (!filled.length) return '';
+    return `<div class="info-panel">${filled.map(([label, v]) => `<div class="info-panel-row"><span class="label">${Utility.escapeHtml(label)}</span><span class="value">${Utility.escapeHtml(String(v))}</span></div>`).join('')}</div>`;
+  },
+  openPropertyTabs(url, lat, lon) {
+    if (url) window.open(url, '_blank');
+    window.open('https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=' + lat + ',' + lon, '_blank');
+  },
+  debounce(fn, ms) {
+    return function (...args) { clearTimeout(radiusDebounceTimer); radiusDebounceTimer = setTimeout(() => fn.apply(this, args), ms); };
+  },
+  // Ray-casting point-in-polygon for GeoJSON Polygon / MultiPolygon
+  pointInRing(x, y, ring) {
+    let inside = false;
+    for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+      const xi = ring[i][0], yi = ring[i][1], xj = ring[j][0], yj = ring[j][1];
+      const intersect = ((yi > y) !== (yj > y)) && (x < (xj - xi) * (y - yi) / (yj - yi) + xi);
+      if (intersect) inside = !inside;
+    }
+    return inside;
+  },
+  pointInGeoJSON(lon, lat, geometry) {
+    if (!geometry) return false;
+    if (geometry.type === 'Polygon') {
+      if (!this.pointInRing(lon, lat, geometry.coordinates[0])) return false;
+      for (let i = 1; i < geometry.coordinates.length; i++) { if (this.pointInRing(lon, lat, geometry.coordinates[i])) return false; }
+      return true;
+    }
+    if (geometry.type === 'MultiPolygon') {
+      return geometry.coordinates.some(poly => this.pointInGeoJSON(lon, lat, { type: 'Polygon', coordinates: poly }));
+    }
+    return false;
+  }
+};
+
+// =====================================================================
+// MAP + LAYERS
+// =====================================================================
+const Layers = {
+  initMap() {
+    map = L.map('map', { zoomControl: true }).setView([39.7684, -86.1581], 10);
+
+    map.createPane('basemapPane');
+    map.getPane('basemapPane').style.zIndex = 200;   // imagery sits here (bottom)
+    map.createPane('labelsPane');
+    map.getPane('labelsPane').style.zIndex = 350;     // place + transport labels sit here (above imagery, below data layers)
+    map.createPane('bufferPane');
+    map.getPane('bufferPane').style.zIndex = 650;     // buffer circle sits here — above markers (600), districts/reference layers (400)
+    map.getPane('bufferPane').style.pointerEvents = 'none'; // let clicks pass through to markers/map underneath
+
+osmLayer = L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '&copy; OpenStreetMap contributors' });
+const indianaImagery = L.esri.imageMapLayer({ url: 'https://di-ingov.img.arcgis.com/arcgis/rest/services/DynamicWebMercator/Indiana_Current_Imagery/ImageServer', attribution: 'Indiana Geographic Information Office', pane: 'basemapPane' });
+const transportLabels = L.esri.tiledMapLayer({ url: 'https://server.arcgisonline.com/arcgis/rest/services/Reference/World_Transportation/MapServer', maxZoom: 19, maxNativeZoom: 17, pane: 'labelsPane', zIndex: 1 }); // roads & highways (bottom of labelsPane)
+const placeLabels = L.esri.tiledMapLayer({ url: 'https://server.arcgisonline.com/arcgis/rest/services/Reference/World_Boundaries_and_Places/MapServer', maxZoom: 19, pane: 'labelsPane', zIndex: 2 }); // city & county names — explicit zIndex forces this above transportLabels regardless of add order
+imageryLayer = L.layerGroup([indianaImagery, transportLabels, placeLabels]);
+basemapLayers = { imagery: imageryLayer, osm: osmLayer };
+
+imageryLayer.addTo(map); // default basemap: current imagery + street labels
+    districtLayer = L.featureGroup().addTo(map);
+    indotResultLayer = L.featureGroup().addTo(map);
+    markerLayer = L.featureGroup().addTo(map);
+    bufferLayer = L.featureGroup().addTo(map);
+    searchPinLayer = L.featureGroup().addTo(map);
+    polygonPreviewLayer = L.featureGroup().addTo(map);
+
+    map.on('click', e => {
+      if (isBufferPinMode) Buffer.setCenter([e.latlng.lat, e.latlng.lng]);
+      else if (isPolygonMode) Buffer.addPolygonPoint([e.latlng.lat, e.latlng.lng]);
+    });
+    map.on('zoomend', () => LiveLayers.updateAvailability());
+    map.on('moveend', () => Filters.updateAvailable());
+  },
+
+  initLiveLayers() {
+    // Note: Pin/Polygon placement clicks landing on these polygon layers are handled
+    // by making the overlay pane click-through during those modes (see
+    // Buffer.setOverlayInteractive) — not by anything here.
+    Object.keys(LAYER_DEFS).forEach(key => {
+      const def = LAYER_DEFS[key];
+      liveLayerState[key] = false;
+
+      if (!def.points) {
+        if (key === 'nrDistricts') {
+          liveLayers[key] = L.esri.featureLayer({
+            url: def.url,
+            style: () => ({ color: '#333', fillColor: '#9af0e9', fillOpacity: 0.5, weight: 1.5 })
+          }).bindPopup(l => `<b>NR District:</b> ${Utility.escapeHtml(Utility.getDistrictName(l.feature.properties))}`);
+          return;
+        }
+        // INDOT CRO Survey boundary layers — transparent fill + colored outline, matches
+        // the source service's own renderer instead of obscuring the map underneath.
+        liveLayers[key] = L.esri.featureLayer({
+          url: def.url,
+          style: () => ({ color: def.color, fillOpacity: 0, weight: 3 })
+        }).bindPopup(l => Markers.createIndotPopup(l, key));
+        return;
+      }
+
+      liveLayers[key] = L.esri.featureLayer({
+        url: def.url,
+        pointToLayer: (geojson, latlng) => L.marker(latlng, { icon: Markers.createLiveIcon(geojson, key) })
+      }).bindPopup(l => Markers.createLivePopup(l, def.label, key));
+    });
+  }
+};
+
+// =====================================================================
+// SEARCH
+// =====================================================================
+const Search = {
+  async run() {
+    const query = document.getElementById('search-input').value.trim();
+    if (!query) return;
+
+    const coordsMatch = query.match(/^-?\d+(\.\d+)?,\s*-?\d+(\.\d+)?$/);
+    if (coordsMatch) { Buffer.setSearchPin(query.split(',').map(n => parseFloat(n.trim()))); return; }
+
+    if (await this.tryIdLookup(query)) return;
+
+    try {
+      const res = await fetch(`https://nominatim.openstreetmap.org/search?format=json&q=${encodeURIComponent(query)}`);
+      const data = await res.json();
+      if (data.length > 0) Buffer.setSearchPin([parseFloat(data[0].lat), parseFloat(data[0].lon)]);
+      else alert('Address not found.');
+    } catch (e) { alert('Search failed.'); }
+  },
+
+  // Returns true if the query looked like a known ID format (whether or not a match
+  // was found) — callers should NOT fall back to address geocoding in that case.
+  async tryIdLookup(rawQuery) {
+    const q = rawQuery.trim();
+
+    if (/^NBI:/i.test(q)) {
+      const nbi = q.replace(/^NBI:/i, '').trim();
+      let feature = await this.lookupByField(LAYER_DEFS.selectBridges.url, 'nbi_number', nbi);
+      let bridgeLabel = 'Select Bridge';
+      if (!feature) {
+        feature = await this.lookupByField(LAYER_DEFS.nonSelectBridges.url, 'nbi_number', nbi);
+        bridgeLabel = 'Non-Select Bridge';
+      }
+      if (!feature) { alert(`No bridge found for NBI "${nbi}".`); return true; }
+
+      const latlng = [feature.geometry.coordinates[1], feature.geometry.coordinates[0]];
+      const info = {
+        countyBridgeNumber: feature.properties.county_bridge_number || '',
+        hbOrIhssi: feature.properties.hb__or_ihssi__when_no_entry_in_ || '',
+        indotStateBridgeNumber: feature.properties.indot_state_bridge_number || '',
+        latitude: feature.properties.latitude, longitude: feature.properties.longitude,
+        nbiNumber: feature.properties.nbi_number || ''
+      };
+      Buffer.setSearchPin(latlng, `<div style="font-size:13px;"><strong>NBI ${Utility.escapeHtml(nbi)}</strong> (${bridgeLabel})</div>${Utility.formatBridgeInfo(info)}`);
+      return true;
+    }
+
+    if (/^DES:/i.test(q)) {
+      await this.searchDes(q.replace(/^DES:/i, '').trim());
+      return true;
+    }
+
+    let layerUrl = null, label = '';
+    if (/^HB-/i.test(q)) { layerUrl = LAYER_DEFS.bridges.url; label = 'Historic Bridge'; }
+    else if (/^CR-/i.test(q)) { layerUrl = LAYER_DEFS.cemeteries.url; label = 'Cemetery'; }
+    else if (/^NR-/i.test(q)) { layerUrl = LAYER_DEFS.nrSites.url; label = 'NR Site'; }
+    else if (/^\d{3}-\d{3}-\d+$/.test(q)) { layerUrl = LAYER_DEFS.survey.url; label = 'County Survey Site'; }
+    else return false; // not ID-shaped — fall through to address geocoding
+
+    const feature = await this.lookupByField(layerUrl, 'shaard_id', q.toUpperCase());
+    if (!feature) { alert(`No ${label} found for "${q}".`); return true; }
+
+    const latlng = [feature.geometry.coordinates[1], feature.geometry.coordinates[0]];
+    const name = feature.properties.historicname || feature.properties.HISTORICNAME || '';
+    Buffer.setSearchPin(latlng, `<div style="font-size:13px;"><strong>${Utility.escapeHtml(q.toUpperCase())}</strong> (${label})${name ? `<br>${Utility.escapeHtml(name)}` : ''}</div>`);
+    return true;
+  },
+
+  // DES numbers exist on all four INDOT CRO Survey layers; a project can have several
+  // (Project Area, APE, eligibility determination) — this takes the first match found,
+  // checked in this priority order.
+  async searchDes(desNo) {
+    const layers = [
+      { key: 'nrEligible', label: 'Determined NRHP Eligible' },
+      { key: 'croProjectArea', label: 'Project Area' },
+      { key: 'generalPolygon', label: 'Determined Not NRHP Eligible' },
+      { key: 'ape', label: 'Area of Potential Effect (APE)' }
+    ];
+    for (const l of layers) {
+      const feature = await this.lookupByField(LAYER_DEFS[l.key].url, 'DES_NO', desNo);
+      if (!feature) continue;
+      // pointOnFeature (not a bbox center) — large/concave polygons can have a bbox
+      // center that falls well outside the actual shape.
+      const pt = turf.pointOnFeature(feature).geometry.coordinates;
+      const name = feature.properties.NAME || feature.properties.APE_ID || '';
+      Buffer.setSearchPin([pt[1], pt[0]], `<div style="font-size:13px;"><strong>${l.label}</strong>${name ? `<br>${Utility.escapeHtml(name)}` : ''}</div>`);
+      return;
+    }
+    alert(`No records found for DES ${desNo}.`);
+  },
+
+  lookupByField(layerUrl, field, value) {
+    return new Promise(resolve => {
+      const safeVal = String(value).replace(/'/g, "''");
+      L.esri.query({ url: layerUrl }).where(`${field} = '${safeVal}'`).run((err, fc) => {
+        resolve(!err && fc && fc.features && fc.features.length ? fc.features[0] : null);
+      });
+    });
+  }
+};
+
+// =====================================================================
+// BUFFER
+// =====================================================================
+const Buffer = {
+  // While actively placing a pin/polygon vertex, make the vector-overlay pane
+  // click-through — this is the same technique bufferPane already uses (see
+  // initMap), applied here so no polygon layer (Live or drawn result) can ever
+  // swallow the click before it reaches the map's own click handler.
+  setOverlayInteractive(enabled) {
+    const pane = map.getPane('overlayPane');
+    if (pane) pane.style.pointerEvents = enabled ? '' : 'none';
+  },
+
+  togglePinMode() {
+    if (isPolygonMode) this.cancelPolygonMode();
+    isBufferPinMode = !isBufferPinMode;
+    const btn = document.getElementById('set-location-btn');
+    const mapEl = document.getElementById('map');
+    this.setOverlayInteractive(!isBufferPinMode);
+    if (isBufferPinMode) {
+      btn.classList.add('active'); mapEl.classList.add('crosshair-cursor-enabled');
+      document.getElementById('buffer-status').innerText = 'Click on the map to set the APE center...';
+    } else {
+      btn.classList.remove('active'); mapEl.classList.remove('crosshair-cursor-enabled');
+      document.getElementById('buffer-status').innerText = '';
+    }
+  },
+
+  // Drops a plain location pin from search — does NOT touch the buffer center.
+  // popupHtml is optional — ID lookups pass one to confirm which record matched.
+  setSearchPin(latlng, popupHtml) {
+    if (isBufferPinMode) this.togglePinMode();
+    if (isPolygonMode) this.cancelPolygonMode();
+    searchPinLatLng = latlng;
+    searchPinLayer.clearLayers();
+    const marker = L.marker(latlng, { icon: Markers.createSearchPinIcon() }).addTo(searchPinLayer);
+    if (popupHtml) marker.bindPopup(popupHtml).openPopup();
+    map.setView(latlng, 15);
+    document.getElementById('use-search-pin-btn').disabled = false;
+    document.getElementById('buffer-status').innerText = 'Location found — click "Use Search Result" to set it as the buffer center.';
+  },
+
+  useSearchPin() {
+    if (!searchPinLatLng) return;
+    const latlng = searchPinLatLng;
+    searchPinLayer.clearLayers();
+    searchPinLatLng = null;
+    document.getElementById('use-search-pin-btn').disabled = true;
+    this.setCenter(latlng);
+  },
+
+  togglePolygonMode() {
+    if (isPolygonMode) { this.finishPolygon(); return; }
+    if (isBufferPinMode) this.togglePinMode();
+    isPolygonMode = true;
+    polygonPoints = [];
+    polygonPreviewLayer.clearLayers();
+    this.setOverlayInteractive(false);
+    const btn = document.getElementById('draw-polygon-btn');
+    btn.classList.add('active'); btn.innerText = '✅ Finish Polygon (0)';
+    document.getElementById('map').classList.add('crosshair-cursor-enabled');
+    document.getElementById('buffer-status').innerText = 'Click the map to add points, then "Finish Polygon."';
+  },
+
+  cancelPolygonMode() {
+    isPolygonMode = false;
+    polygonPoints = [];
+    polygonPreviewLayer.clearLayers();
+    this.setOverlayInteractive(true);
+    const btn = document.getElementById('draw-polygon-btn');
+    btn.classList.remove('active'); btn.innerText = '⬠ Draw Polygon';
+    document.getElementById('map').classList.remove('crosshair-cursor-enabled');
+  },
+
+  addPolygonPoint(latlng) {
+    polygonPoints.push(latlng);
+    polygonPreviewLayer.clearLayers();
+    polygonPoints.forEach(p => L.circleMarker(p, { radius: 4, color: '#0b9e3f', fillColor: '#0b9e3f', fillOpacity: 1 }).addTo(polygonPreviewLayer));
+    if (polygonPoints.length > 1) L.polyline(polygonPoints, { color: '#0b9e3f', weight: 2, dashArray: '4,4' }).addTo(polygonPreviewLayer);
+    document.getElementById('draw-polygon-btn').innerText = `✅ Finish Polygon (${polygonPoints.length})`;
+  },
+
+  finishPolygon() {
+    if (polygonPoints.length < 3) {
+      alert('Add at least 3 points to form a polygon.');
+      return;
+    }
+    isPolygonMode = false;
+    polygonPreviewLayer.clearLayers();
+    this.setOverlayInteractive(true);
+    const btn = document.getElementById('draw-polygon-btn');
+    btn.classList.remove('active'); btn.innerText = '⬠ Draw Polygon';
+    document.getElementById('map').classList.remove('crosshair-cursor-enabled');
+
+    const ring = polygonPoints.map(p => [p[1], p[0]]); // Leaflet [lat,lon] -> GeoJSON [lon,lat]
+    ring.push(ring[0]);
+    currentBufferMode = 'polygon';
+    currentBufferSketch = turf.polygon([ring]);
+    currentBufferCenter = null;
+    document.getElementById('buffer-status').innerText = 'Polygon set.';
+    this.fetch();
+  },
+
+  setCenter(latlng) {
+    currentBufferMode = 'point';
+    currentBufferSketch = null;
+    currentBufferGeometry = null;
+    currentBufferCenter = latlng;
+    map.setView(latlng, 15);
+    document.getElementById('buffer-status').innerText = 'Location set.';
+    if (isBufferPinMode) this.togglePinMode();
+    this.fetch();
+  },
+
+  onRadiusChange: Utility.debounce(function () {
+    if (currentBufferMode === 'polygon' ? currentBufferSketch : currentBufferCenter) Buffer.fetch();
+  }, 400),
+
+  async fetch() {
+    const hasBuffer = currentBufferMode === 'polygon' ? !!currentBufferSketch : !!currentBufferCenter;
+    if (!hasBuffer) return;
+    const dist = parseFloat(document.getElementById('buffer-distance').value);
+    const unit = document.getElementById('buffer-unit').value;
+    if (isNaN(dist) || dist <= 0) return;
+
+    if (unit === 'Miles') currentBufferRadiusMeters = dist * 1609.34;
+    else if (unit === 'Meters') currentBufferRadiusMeters = dist;
+    else currentBufferRadiusMeters = dist * 0.3048;
+
+    bufferLayer.clearLayers();
+
+    if (currentBufferMode === 'polygon') {
+      currentBufferGeometry = turf.buffer(currentBufferSketch, currentBufferRadiusMeters, { units: 'meters' });
+      L.geoJSON(currentBufferSketch, { pane: 'bufferPane', interactive: false, style: { color: '#333', weight: 1.5, dashArray: '4,4', fill: false } }).addTo(bufferLayer);
+      L.geoJSON(currentBufferGeometry, { pane: 'bufferPane', interactive: false, style: { color: '#0b9e3f', weight: 2, fillColor: '#0b9e3f', fillOpacity: 0.12 } }).addTo(bufferLayer);
+    } else {
+      L.marker(currentBufferCenter, { icon: Markers.createPinIcon(), pane: 'bufferPane', interactive: false }).addTo(bufferLayer);
+      L.circle(currentBufferCenter, { radius: currentBufferRadiusMeters, color: '#0b9e3f', weight: 2, fillColor: '#0b9e3f', fillOpacity: 0.12, pane: 'bufferPane', interactive: false }).addTo(bufferLayer);
+    }
+    map.fitBounds(bufferLayer.getBounds(), { padding: [30, 30] });
+
+    document.getElementById('dashboard').innerHTML = `<div class="empty-state"><h3>⏳ Querying State Servers...</h3></div>`;
+    this.updateSummary(true);
+
+    // nrEligible/generalPolygon are polygons, not points — nearby()/intersects() still
+    // works against them (same as nrDistricts below); they're handled via centroid.
+    const pointKeys = ['cemeteries', 'survey', 'bridges', 'nrSites', 'selectBridges', 'nonSelectBridges', 'nrEligible', 'generalPolygon'];
+    const allFeatures = [];
+
+    await Promise.all(pointKeys.map(key => new Promise(resolve => {
+      const q = L.esri.query({ url: LAYER_DEFS[key].url });
+      (currentBufferMode === 'polygon' ? q.intersects(currentBufferGeometry) : q.nearby(currentBufferCenter, currentBufferRadiusMeters))
+        .run((err, fc) => {
+          if (!err && fc && fc.features) fc.features.forEach(f => { f.properties._layerKey = key; allFeatures.push(f); });
+          resolve();
+        });
+    })));
+
+    // Districts queried separately — polygon geometry, used for point-in-polygon + drawn on map
+    const districtFeatures = await new Promise(resolve => {
+      const q = L.esri.query({ url: LAYER_DEFS.nrDistricts.url });
+      (currentBufferMode === 'polygon' ? q.intersects(currentBufferGeometry) : q.nearby(currentBufferCenter, currentBufferRadiusMeters))
+        .run((err, fc) => resolve(!err && fc && fc.features ? fc.features : []));
+    });
+    liveDistrictFeatures = districtFeatures.map(f => ({
+      name: Utility.getDistrictName(f.properties),
+      geometry: f.geometry
+    }));
+    districtLayer.clearLayers();
+    districtFeatures.forEach(f => L.geoJSON(f, { interactive: false, style: { color: '#333', fillColor: '#9af0e9', fillOpacity: 0.3, weight: 1.5 } }).addTo(districtLayer));
+
+    const tableData = [];
+    allFeatures.forEach(f => {
+      const props = f.properties;
+      const layerKey = props._layerKey;
+
+      // INDOT eligibility-determination boundaries — polygons, keyed by OBJECTID. The
+      // marker sits at a point guaranteed to be ON the shape (a bbox center can land
+      // well outside a large/concave polygon); the real outline is drawn separately below.
+      if (layerKey === 'nrEligible' || layerKey === 'generalPolygon') {
+        const key = `${layerKey}-${props.OBJECTID}`;
+        if (tableData.some(t => t.shaard === key)) return;
+
+        const pt = turf.pointOnFeature(f).geometry.coordinates;
+        tableData.push({
+          shaard: key, name: props.NAME || '', rating: "",
+          cat: layerKey === 'nrEligible' ? 'nrhpEligible' : 'nrhpNotEligible',
+          type: layerKey,
+          lat: pt[1], lon: pt[0],
+          weight: 99,
+          inDist: "",
+          reviewed: false,
+          url: null,
+          geometry: f.geometry,
+          indotFields: Markers.getIndotFieldRows(layerKey, props)
+        });
+        return;
+      }
+
+      // Select/Non-Select Bridges carry no SHAARD_ID and no HISTORICNAME — they're
+      // keyed and displayed off their own ID fields instead.
+      if (layerKey === 'selectBridges' || layerKey === 'nonSelectBridges') {
+        const key = props.nbi_number || props.county_bridge_number || props.indot_state_bridge_number
+                  || `${layerKey}-${f.geometry.coordinates[1]},${f.geometry.coordinates[0]}`;
+        if (tableData.some(t => t.shaard === key)) return;
+
+        const parsed = Utility.parseBridgeId(props.hb__or_ihssi__when_no_entry_in_);
+        tableData.push({
+          shaard: key, name: "", rating: "", cat: 'other',
+          type: layerKey,
+          lat: f.geometry.coordinates[1], lon: f.geometry.coordinates[0],
+          weight: 99,
+          inDist: "",
+          reviewed: false,
+          url: Utility.getBridgeReportUrl(parsed),
+          bridgeInfo: {
+            countyBridgeNumber: props.county_bridge_number || '',
+            hbOrIhssi: props.hb__or_ihssi__when_no_entry_in_ || '',
+            indotStateBridgeNumber: props.indot_state_bridge_number || '',
+            latitude: props.latitude,
+            longitude: props.longitude,
+            nbiNumber: props.nbi_number || ''
+          }
+        });
+        return;
+      }
+
+      const shaard = props.SHAARD_ID || props.shaard_id || props.Site_Number || props.SITE_NUMBER;
+      if (!shaard) return;
+      if (tableData.some(t => t.shaard === shaard)) return;
+
+      const name = props.HISTORICNAME || props.Historic_Name || props.historicname || props.Name || props.NAME || "Unknown";
+      const cat = Utility.extractRatingCategory(shaard, props);
+      const rating = props.RATING || props.Rating || props.rating || props.STATUS || "Other";
+
+      tableData.push({
+        shaard, name, rating, cat,
+        type: layerKey,
+        lat: f.geometry.coordinates[1], lon: f.geometry.coordinates[0],
+        weight: Utility.getRatingWeight(cat),
+        inDist: "",
+        reviewed: false,
+        url: Utility.getShaardUrl(shaard)
+      });
+    });
+
+    globalTableData = tableData;
+
+    indotResultLayer.clearLayers();
+    tableData.filter(d => d.geometry).forEach(d => {
+      L.geoJSON({ type: 'Feature', geometry: d.geometry, properties: {} }, {
+        interactive: false,
+        style: { color: CUSTOM_COLORS[d.cat], fillOpacity: 0, weight: 3 }
+      }).addTo(indotResultLayer);
+    });
+
+    DistrictEngine.check();
+    Table.render();
+    this.updateSummary(false);
+    Legend.update();
+  },
+
+  updateSummary(loading) {
+    const hasBuffer = currentBufferMode === 'polygon' ? !!currentBufferSketch : !!currentBufferCenter;
+    const centerEl = document.getElementById('summary-center');
+    if (currentBufferMode === 'polygon' && currentBufferSketch) {
+      centerEl.innerText = `Polygon (${currentBufferSketch.geometry.coordinates[0].length - 1} pts)`;
+    } else if (currentBufferCenter) {
+      centerEl.innerText = `${currentBufferCenter[0].toFixed(4)}, ${currentBufferCenter[1].toFixed(4)}`;
+    } else {
+      centerEl.innerText = '—';
+    }
+    const dist = document.getElementById('buffer-distance').value;
+    const unit = document.getElementById('buffer-unit').value;
+    document.getElementById('summary-radius').innerText = hasBuffer ? `${dist} ${unit}` : '—';
+    document.getElementById('summary-results').innerText = loading ? '…' : (hasBuffer ? globalTableData.length : '—');
+  },
+
+  clear() {
+    currentBufferCenter = null; currentBufferRadiusMeters = 0;
+    currentBufferMode = 'point'; currentBufferSketch = null; currentBufferGeometry = null;
+    bufferLayer.clearLayers(); districtLayer.clearLayers(); indotResultLayer.clearLayers();
+    globalTableData = []; liveDistrictFeatures = []; markerRegistry = {}; rowRegistry = {};
+    document.getElementById('buffer-status').innerText = 'Search an address, pin the map, or draw a polygon to set the buffer center.';
+    document.getElementById('search-input').value = '';
+    if (isBufferPinMode) this.togglePinMode();
+    if (isPolygonMode) this.cancelPolygonMode();
+    searchPinLatLng = null;
+    searchPinLayer.clearLayers();
+    document.getElementById('use-search-pin-btn').disabled = true;
+    Table.render();
+    this.updateSummary(false);
+    document.getElementById('summary-results').innerText = '—';
+    Legend.update();
+  }
+};
+
+// =====================================================================
+// LIVE LAYERS (checkboxes, zoom-gated)
+// =====================================================================
+const LiveLayers = {
+  render() {
+    const renderGroup = (containerId, keys) => {
+      document.getElementById(containerId).innerHTML = keys.map(key => {
+        const def = LAYER_DEFS[key];
+        const emoji = !def.points ? (key === 'nrDistricts' ? '🏛️' : '🗺️')
+                    : def.shape === 'triangle' ? '🪦'
+                    : def.shape.startsWith('flag') ? '🌉'
+                    : def.shape === 'star' ? '⭐' : '🟣';
+        return `<div class="live-layer-row">
+          <input type="checkbox" id="live-${key}" onchange="LiveLayers.toggle('${key}')">
+          <label for="live-${key}">${emoji} ${def.label}</label>
+        </div>`;
+      }).join('');
+    };
+    renderGroup('live-layers-list-dhpa', LAYER_GROUPS.dhpa);
+    renderGroup('live-layers-list-indot', LAYER_GROUPS.indot);
+    this.updateAvailability();
+  },
+
+  toggle(key) {
+    liveLayerState[key] = document.getElementById('live-' + key).checked;
+    this.syncToggleButtons();
+    this.updateAvailability();
+  },
+
+  // group: 'dhpa' | 'indot' | 'all' — turns every layer in that group on if any are
+  // off, otherwise turns them all off (same on/off-together behavior as before).
+  toggleGroup(group) {
+    const keys = group === 'all' ? Object.keys(LAYER_DEFS) : LAYER_GROUPS[group];
+    const allOn = keys.every(key => liveLayerState[key]);
+    const turnOn = !allOn;
+    keys.forEach(key => {
+      liveLayerState[key] = turnOn;
+      const cb = document.getElementById('live-' + key);
+      if (cb) cb.checked = turnOn;
+    });
+    this.syncToggleButtons();
+    this.updateAvailability();
+  },
+
+  syncToggleButtons() {
+    const sync = (btnId, keys) => {
+      const btn = document.getElementById(btnId);
+      if (!btn) return;
+      btn.classList.toggle('active', keys.length > 0 && keys.every(key => liveLayerState[key]));
+    };
+    sync('toggle-dhpa-btn', LAYER_GROUPS.dhpa);
+    sync('toggle-indot-btn', LAYER_GROUPS.indot);
+    sync('toggle-all-layers-btn', Object.keys(LAYER_DEFS));
+  },
+
+  updateAvailability() {
+    if (!map) return;
+    const zoom = map.getZoom();
+    const locked = zoom < MIN_LIVE_ZOOM;
+    document.getElementById('zoom-warning').style.display = locked ? 'flex' : 'none';
+
+    Object.keys(liveLayers).forEach(key => {
+      const shouldBeOn = liveLayerState[key] && !locked;
+      const isOn = map.hasLayer(liveLayers[key]);
+      if (shouldBeOn && !isOn) map.addLayer(liveLayers[key]);
+      if (!shouldBeOn && isOn) map.removeLayer(liveLayers[key]);
+    });
+    Legend.update();
+    Filters.updateAvailable();
+  }
+};
+
+// =====================================================================
+// DISTRICT ENGINE
+// =====================================================================
+const DistrictEngine = {
+  check() {
+    globalTableData.forEach(d => {
+      let name = "";
+      for (const dist of liveDistrictFeatures) {
+        if (Utility.pointInGeoJSON(d.lon, d.lat, dist.geometry)) { name = dist.name; break; }
+      }
+      d.inDist = name;
+    });
+  }
+};
+
+// =====================================================================
+// MARKER ENGINE
+// =====================================================================
+const Markers = {
+createPinIcon() {
+  const size = 20;   // was 30
+  return L.divIcon({
+    className: 'buffer-pin-icon',
+    html: `<div style="font-size:${size}px; line-height:1;">📌</div>`,
+    iconSize: [size, size],
+    iconAnchor: [size * 0.32, size * 0.9],
+    popupAnchor: [0, -size]
+  });
+},
+
+createSearchPinIcon() {
+  const size = 26;
+  return L.divIcon({
+    className: 'search-pin-icon',
+    html: `<div style="font-size:${size}px; line-height:1;">📍</div>`,
+    iconSize: [size, size],
+    iconAnchor: [size * 0.32, size * 0.95],
+    popupAnchor: [0, -size]
+  });
+},
+
+  svgFor(shape, fill, stroke, strokeWidth) {
+    if (shape === 'triangle') return `<svg width="22" height="22" viewBox="0 0 24 24"><polygon points="12,2 24,22 0,22" fill="${fill}" stroke="${stroke}" stroke-width="${strokeWidth}"/></svg>`;
+    if (shape === 'square') return `<svg width="15" height="15" viewBox="0 0 24 24"><rect x="2" y="2" width="20" height="20" fill="${fill}" stroke="${stroke}" stroke-width="${strokeWidth}"/></svg>`;
+    if (shape === 'star') return `<svg width="21" height="21" viewBox="0 0 24 24"><polygon points="12,2 15,9 22,9 16,14 18,21 12,17 6,21 8,14 2,9 9,9" fill="${fill}" stroke="${stroke}" stroke-width="${strokeWidth}"/></svg>`;
+    if (shape === 'flag') return `<svg width="20" height="22" viewBox="0 0 22 24"><line x1="3" y1="1" x2="3" y2="23" stroke="#333" stroke-width="2"/><path d="M3 2 L19 7 L3 12 Z" fill="${fill}" stroke="${stroke}" stroke-width="${strokeWidth}"/></svg>`;
+    return `<svg width="15" height="15" viewBox="0 0 24 24"><circle cx="12" cy="12" r="11" fill="${fill}" stroke="${stroke}" stroke-width="${strokeWidth}"/></svg>`;
+  },
+
+icon(shape, fill, stroke, strokeWidth, cat, extraClass) {
+  return L.divIcon({
+    className: `custom-leaflet-icon cat-${cat || 'other'} ${extraClass || ''}`,
+    html: `<div style="display:flex;justify-content:center;align-items:center;width:100%;height:100%;">${this.svgFor(shape, fill, stroke, strokeWidth)}</div>`,
+    iconSize: [22, 22], iconAnchor: [11, 11], popupAnchor: [0, -11]
+  });
+},
+
+createCustomIcon(shaard, category, inDist, type) {
+  // type-X lets the "In Historic District" switch scope its hide rule to just
+  // County Survey dots instead of every district-overlapping result.
+  const extra = `${inDist ? 'in-district-item' : ''} type-${type || 'unknown'}`.trim();
+
+  // Cemeteries have no rating data — one fixed style, matching the legend, regardless of category.
+  if (Utility.isCemetery(shaard)) {
+    return this.icon('triangle', 'transparent', inDist ? '#6c757d' : '#1434c4', inDist ? 3 : 2.5, category, extra);
+  }
+  if (type === 'selectBridges') return this.icon('flag', '#e74c3c', '#333', 1, category, extra);
+  if (type === 'nonSelectBridges') return this.icon('flag', '#2ecc71', '#333', 1, category, extra);
+  if (type === 'nrEligible' || type === 'generalPolygon') {
+    return this.icon('square', CUSTOM_COLORS[category] || CUSTOM_COLORS.other, inDist ? '#6c757d' : '#333', inDist ? 3 : 1, category, extra);
+  }
+
+  let shape = 'circle'; const p = String(shaard).toUpperCase();
+  if (p.startsWith('HB-')) shape = 'square';
+  else if (p.startsWith('NR-') || category === 'listed') shape = 'star';
+  const fill = CUSTOM_COLORS[category] || CUSTOM_COLORS.other;
+  const stroke = inDist ? '#6c757d' : '#333';
+  const strokeWidth = inDist ? 3 : 1;
+  return this.icon(shape, fill, stroke, strokeWidth, category, extra);
+},
+
+  // For always-on live layers
+  createLiveIcon(geojson, layerKey) {
+    const props = geojson.properties;
+    const shaard = props.SHAARD_ID || props.shaard_id || props.Site_Number || props.SITE_NUMBER || layerKey;
+    const cat = Utility.extractRatingCategory(shaard, props);
+    const def = LAYER_DEFS[layerKey];
+
+    if (layerKey === 'cemeteries') return this.icon('triangle', 'transparent', '#1434c4', 2.5, cat);
+    if (layerKey === 'selectBridges') return this.icon('flag', '#e74c3c', '#333', 1, cat);
+    if (layerKey === 'nonSelectBridges') return this.icon('flag', '#2ecc71', '#333', 1, cat);
+
+    const shape = def.shape === 'star' ? 'star' : def.shape;
+    const fill = shape === 'star' ? CUSTOM_COLORS.listed : (CUSTOM_COLORS[cat] || CUSTOM_COLORS.other);
+    return this.icon(shape, fill, '#333', 1, cat);
+  },
+
+  createLivePopup(layer, titlePrefix, layerKey) {
+    const props = layer.feature.properties;
+    const latlng = layer.getLatLng();
+    const isBridgeRef = layerKey === 'selectBridges' || layerKey === 'nonSelectBridges';
+
+    if (isBridgeRef) {
+      const parsed = Utility.parseBridgeId(props.hb__or_ihssi__when_no_entry_in_);
+      const url = Utility.getBridgeReportUrl(parsed);
+      const key = props.nbi_number || props.county_bridge_number || props.indot_state_bridge_number || 'Unknown';
+      const bridgeInfo = {
+        countyBridgeNumber: props.county_bridge_number || '',
+        hbOrIhssi: props.hb__or_ihssi__when_no_entry_in_ || '',
+        indotStateBridgeNumber: props.indot_state_bridge_number || '',
+        latitude: props.latitude, longitude: props.longitude,
+        nbiNumber: props.nbi_number || ''
+      };
+      const note = url ? '' : `<div class="bridge-note">No HB/IHSSI record on file — Street View only</div>`;
+      const urlArg = url ? `'${url}'` : 'null';
+      return `<div style="font-size:13px;"><strong>${Utility.escapeHtml(key)} (${titlePrefix})</strong><br>${Utility.formatBridgeInfo(bridgeInfo)}${note}<br>
+        <button class="check-btn" style="padding:4px 8px; font-size:11px;" onclick="Utility.openPropertyTabs(${urlArg}, ${latlng.lat}, ${latlng.lng})">Check Property</button></div>`;
+    }
+
+    const shaard = props.SHAARD_ID || props.shaard_id || props.Site_Number || props.SITE_NUMBER || "Unknown ID";
+    const name = props.HISTORICNAME || props.Historic_Name || props.historicname || props.Name || props.NAME || "Unknown Name";
+    const cat = Utility.extractRatingCategory(shaard, props);
+    const isCemetery = Utility.isCemetery(shaard);
+
+    let ratingHtml = '';
+    if (!isCemetery) {
+      const ratingLabel = props.RATING || props.Rating || props.rating || props.STATUS || "Other";
+      const displayRating = cat === 'listed' ? 'Listed' : ratingLabel;
+      const badgeColor = CUSTOM_COLORS[cat] || CUSTOM_COLORS.other;
+      ratingHtml = `Rating: <span class="rating-badge" style="background-color:${badgeColor}; border:none;">${Utility.escapeHtml(displayRating)}</span><br>`;
+    }
+
+    return `<div style="font-size:13px;"><strong>${Utility.escapeHtml(shaard)} (${titlePrefix})</strong><br>${Utility.escapeHtml(name)}<br>${ratingHtml}<br>
+      <button class="check-btn" style="padding:4px 8px; font-size:11px;" onclick="Utility.openPropertyTabs('${Utility.getShaardUrl(shaard)}', ${latlng.lat}, ${latlng.lng})">Check Property</button></div>`;
+  },
+
+  // INDOT CRO Survey boundary layers — each has its own relevant field set. Shared
+  // between the Live Layers popup and buffer-search result cards/popups.
+  getIndotFieldRows(layerKey, props) {
+    const fieldRows = {
+      nrEligible:     [['Name', props.NAME], ['Address', props.ADDRESS], ['IHSSI Number', props.IHSSI_NO], ['DES Number', props.DES_NO], ['Notes', props.NOTES]],
+      croProjectArea: [['Name', props.NAME], ['Project Type', props.PROJECT_TYPE], ['Section 106', props.SEC_106], ['DES Number', props.DES_NO], ['Notes', props.NOTES]],
+      generalPolygon: [['Name', props.NAME], ['Type', props.TYPE], ['DES Number', props.DES_NO], ['Notes', props.NOTES]],
+      ape:            [['Finding', props.APE_ID], ['Project Type', props.PROJECT_TYPE], ['DES Number', props.DES_NO], ['Notes', props.NOTES]]
+    };
+    return fieldRows[layerKey] || [];
+  },
+
+  createIndotPopup(layer, layerKey) {
+    const props = layer.feature.properties;
+    const def = LAYER_DEFS[layerKey];
+    return `<div style="font-size:13px;"><strong>${def.label}</strong><br>${Utility.formatInfoRows(this.getIndotFieldRows(layerKey, props))}</div>`;
+  },
+
+  highlight(shaard) {
+    const m = markerRegistry[shaard];
+    if (!m) return;
+    const el = m.getElement && m.getElement();
+    if (el) el.classList.add('marker-pulse');
+  },
+  unhighlight(shaard) {
+    const m = markerRegistry[shaard];
+    if (!m) return;
+    const el = m.getElement && m.getElement();
+    if (el) el.classList.remove('marker-pulse');
+  }
+};
+
+// =====================================================================
+// TABLE ENGINE
+// =====================================================================
+const Table = {
+  renderStatPlaceholder() { Statistics.render(); },
+
+  render() {
+    markerLayer.clearLayers();
+    markerRegistry = {}; rowRegistry = {};
+
+    if (globalTableData.length === 0) {
+      const hasBuffer = currentBufferMode === 'polygon' ? !!currentBufferSketch : !!currentBufferCenter;
+      document.getElementById('dashboard').innerHTML = hasBuffer
+        ? `<div class="empty-state"><h3>No Historic Properties Found</h3><p>Try expanding your buffer radius.</p></div>`
+        : `<div class="empty-state"><h3>Ready for Analysis</h3><p>Pin a <b>location</b> on the map to begin.</p></div>`;
+      Statistics.render();
+      Filters.updateAvailable();
+      return;
+    }
+
+    const sortVal = document.getElementById('sort-data').value;
+    if (sortVal === 'rating_desc') globalTableData.sort((a, b) => a.weight - b.weight);
+    else if (sortVal === 'rating_asc') globalTableData.sort((a, b) => b.weight - a.weight);
+
+    let html = '';
+
+    globalTableData.forEach(d => {
+      try {
+        html += Table.renderCard(d);
+        Table.addMarker(d);
+      } catch (err) {
+        console.error('Failed to render result row', d.shaard, err);
+        html += `<div class="result-card cat-${d.cat || 'other'}" data-shaard="${Utility.escapeHtml(d.shaard || '')}">
+          <div class="result-card-top"><span class="result-id">${Utility.escapeHtml(d.shaard || 'Unknown')}</span></div>
+          <div class="result-name" style="color:var(--danger);">Failed to render this result: ${Utility.escapeHtml(err.message)}</div>
+        </div>`;
+      }
+    });
+
+    document.getElementById('dashboard').innerHTML = html;
+    document.querySelector('.results-list').scrollTop = 0;
+
+    // Register card elements now that they exist in the DOM
+    document.querySelectorAll('.result-card[data-shaard]').forEach(card => { rowRegistry[card.dataset.shaard] = card; });
+
+    Statistics.render();
+    Filters.updateAvailable();
+  },
+
+  // Split out of render() so a failure building one row's markup/marker can be
+  // caught there without losing every other row in the list.
+  renderCard(d) {
+    const isCemetery = Utility.isCemetery(d.shaard);
+    const isBridgeRef = d.type === 'selectBridges' || d.type === 'nonSelectBridges';
+    const isIndotBoundary = d.type === 'nrEligible' || d.type === 'generalPolygon';
+    const urlArg = d.url ? `'${d.url}'` : 'null';
+
+    // Cemeteries and Select/Non-Select Bridges have no RATING field in the source
+    // data — don't show a fabricated "Other" tag. INDOT boundaries show their
+    // determination as the tag instead of a rating.
+    let ratingBadge = '';
+    if (isIndotBoundary) {
+      ratingBadge = `<span class="rating-badge" style="background-color:${CUSTOM_COLORS[d.cat]}; color:#fff;">${CAT_LABELS[d.cat]}</span>`;
+    } else if (!isCemetery && !isBridgeRef) {
+      const displayRating = d.cat === 'listed' ? 'Listed' : d.rating;
+      const badgeColor = CUSTOM_COLORS[d.cat] || CUSTOM_COLORS.other;
+      const textColor = badgeColor === CUSTOM_COLORS.other ? '#333' : '#fff';
+      ratingBadge = `<span class="rating-badge" style="background-color:${badgeColor}; color:${textColor};">${Utility.escapeHtml(displayRating)}</span>`;
+    }
+    // Source names/ratings/district names come straight from open-data records with no
+    // guarantee they're free of "<"/">" — unescaped, one bad character here can corrupt
+    // the HTML structure for every card rendered after it, not just this one.
+    const districtTag = d.inDist ? `<span class="district-tag">${Utility.escapeHtml(d.inDist)}</span>` : '';
+    const nameHtml = isBridgeRef
+      ? Utility.formatBridgeInfo(d.bridgeInfo) + (d.url ? '' : `<div class="bridge-note">No HB/IHSSI record on file — Street View only</div>`)
+      : isIndotBoundary
+      ? Utility.formatInfoRows(d.indotFields)
+      : `<div class="result-name">${Utility.escapeHtml(d.name)}</div>`;
+    // Internal keys like "nrEligible-42" aren't meaningful to show — use the
+    // determination label instead for INDOT boundary rows.
+    const displayId = isIndotBoundary ? CAT_LABELS[d.cat] : d.shaard;
+
+    return `<div class="result-card cat-${d.cat} type-${d.type} ${d.inDist ? 'in-district-item' : ''} ${d.reviewed ? 'reviewed-row' : ''}" data-shaard="${d.shaard}"                  onmouseenter="Markers.highlight('${d.shaard}')" onmouseleave="Markers.unhighlight('${d.shaard}')"
+                  onclick="Table.focusRow(event, '${d.shaard}')">
+        <div class="result-card-top">
+          <span class="result-id">${Utility.escapeHtml(displayId)}</span>
+          <input type="checkbox" class="done-checkbox" title="Mark as reviewed" ${d.reviewed ? 'checked' : ''} onclick="event.stopPropagation()" onchange="Table.toggleReview('${d.shaard}', this.checked)">
+        </div>
+        ${nameHtml}
+        <div class="result-meta">${ratingBadge}${districtTag}</div>
+        <div class="result-actions">
+          <button class="check-btn" onclick="event.stopPropagation(); Utility.openPropertyTabs(${urlArg}, ${d.lat}, ${d.lon})">Check</button>
+        </div>
+      </div>`;
+  },
+
+  addMarker(d) {
+    const isBridgeRef = d.type === 'selectBridges' || d.type === 'nonSelectBridges';
+    const isIndotBoundary = d.type === 'nrEligible' || d.type === 'generalPolygon';
+    const urlArg = d.url ? `'${d.url}'` : 'null';
+    const displayId = isIndotBoundary ? CAT_LABELS[d.cat] : d.shaard;
+
+    let ratingBadge = '';
+    if (isIndotBoundary) {
+      ratingBadge = `<span class="rating-badge" style="background-color:${CUSTOM_COLORS[d.cat]}; color:#fff;">${CAT_LABELS[d.cat]}</span>`;
+    } else if (!Utility.isCemetery(d.shaard) && !isBridgeRef) {
+      const displayRating = d.cat === 'listed' ? 'Listed' : d.rating;
+      const badgeColor = CUSTOM_COLORS[d.cat] || CUSTOM_COLORS.other;
+      const textColor = badgeColor === CUSTOM_COLORS.other ? '#333' : '#fff';
+      ratingBadge = `<span class="rating-badge" style="background-color:${badgeColor}; color:${textColor};">${Utility.escapeHtml(displayRating)}</span>`;
+    }
+
+    const marker = L.marker([d.lat, d.lon], { icon: Markers.createCustomIcon(d.shaard, d.cat, d.inDist, d.type) });
+    const popupRating = (ratingBadge && !isIndotBoundary) ? `Rating: ${ratingBadge}<br>` : '';
+    const popupBody = isBridgeRef ? Utility.formatBridgeInfo(d.bridgeInfo)
+                     : isIndotBoundary ? Utility.formatInfoRows(d.indotFields)
+                     : `${Utility.escapeHtml(d.name)}<br>`;
+    marker.bindPopup(`<div style="font-size:13px;"><strong>${Utility.escapeHtml(displayId)}</strong><br>${popupBody}${popupRating}${d.inDist ? `District: <span class="district-tag">${Utility.escapeHtml(d.inDist)}</span><br>` : ''}<br><button class="check-btn" style="padding:4px 8px; font-size:11px;" onclick="Utility.openPropertyTabs(${urlArg}, ${d.lat}, ${d.lon})">Check Property</button></div>`);
+    if (d.reviewed) marker.setOpacity(0.35);
+    markerLayer.addLayer(marker);
+    markerRegistry[d.shaard] = marker;
+  },
+
+  focusRow(evt, shaard) {
+    const d = globalTableData.find(x => x.shaard === shaard);
+    if (!d) return;
+    map.panTo([d.lat, d.lon]);
+    const m = markerRegistry[shaard];
+    if (m) m.openPopup();
+  },
+
+  toggleReview(shaard, checked) {
+    const d = globalTableData.find(x => x.shaard === shaard);
+    if (!d) return;
+    d.reviewed = checked;
+    const row = rowRegistry[shaard];
+    if (row) row.classList.toggle('reviewed-row', checked);
+    const m = markerRegistry[shaard];
+    if (m) m.setOpacity(checked ? 0.35 : 1);
+  }
+};
+
+// =====================================================================
+// STATISTICS ("Near Me" style breakdown, clickable to filter)
+// =====================================================================
+const Statistics = {
+  render() {
+    const list = document.getElementById('stats-list');
+    if (globalTableData.length === 0) { list.innerHTML = ''; return; }
+
+    const counts = {};
+    globalTableData.forEach(d => { counts[d.cat] = (counts[d.cat] || 0) + 1; });
+
+    list.innerHTML = Object.keys(CAT_LABELS)
+      .filter(cat => counts[cat])
+      .map(cat => {
+        const color = CUSTOM_COLORS[cat] || CUSTOM_COLORS.other;
+        const inactive = hiddenCats.has(cat) ? 'inactive' : '';
+        return `<div class="stat-row ${inactive}" onclick="Filters.toggle('${cat}')">
+          <span class="stat-dot" style="background:${color}"></span>
+          <span class="stat-name">${CAT_LABELS[cat]}</span>
+          <span class="stat-count">${counts[cat]}</span>
+        </div>`;
+      }).join('');
+  }
+};
+
+// =====================================================================
+// FILTERS (pills — scoped to what's actually visible in the current map extent)
+// =====================================================================
+const Filters = {
+  toggle(cat) {
+    if (hiddenCats.has(cat)) { hiddenCats.delete(cat); document.body.classList.remove('hide-' + cat); }
+    else { hiddenCats.add(cat); document.body.classList.add('hide-' + cat); }
+
+    document.querySelectorAll(`.filter-pill[data-val="${cat}"]`).forEach(p => p.classList.toggle('active', !hiddenCats.has(cat)));
+    Statistics.render();
+  },
+
+  // Recomputes which categories currently have at least one visible feature
+  // (buffer results + on-map live layers) within the map's current bounds,
+  // and re-renders the pill row to only offer those.
+updateAvailable() {
+  if (!map) return;
+  const bounds = map.getBounds();
+  const catsInView = new Set();
+  // The district switch only ever filters County Survey dots, so only its
+  // presence — not any other district-overlapping type — controls whether
+  // the switch is worth showing.
+  let surveyDistrictInView = false;
+
+  globalTableData.forEach(d => {
+    if (!bounds.contains([d.lat, d.lon])) return;
+    catsInView.add(d.cat);
+    if (d.inDist && d.type === 'survey') surveyDistrictInView = true;
+  });
+
+  Object.keys(liveLayers).forEach(key => {
+    const def = LAYER_DEFS[key];
+    if (!def.points) return;
+    if (!map.hasLayer(liveLayers[key])) return;
+    liveLayers[key].eachLayer(l => {
+      if (!l.feature || !l.getLatLng) return;
+      if (!bounds.contains(l.getLatLng())) return;
+      const props = l.feature.properties;
+      const shaard = props.SHAARD_ID || props.shaard_id || props.Site_Number || props.SITE_NUMBER || key;
+      catsInView.add(Utility.extractRatingCategory(shaard, props));
+    });
+  });
+
+  this.renderPills(catsInView);
+  this.updateDistrictSwitch(surveyDistrictInView);
+},
+
+renderPills(catsInView) {
+  const container = document.getElementById('filter-pills');
+  const cats = Object.keys(CAT_LABELS).filter(cat => catsInView.has(cat));
+
+  if (cats.length === 0) { container.innerHTML = `<span class="legend-empty">No features in current map view.</span>`; return; }
+
+  let html = `<div class="filter-pill pill-quick" style="--pill-color:#6c757d" onclick="Filters.setAll(true)">All</div>`
+           + `<div class="filter-pill pill-quick" style="--pill-color:#6c757d" onclick="Filters.setAll(false)">None</div>`;
+
+  html += cats.map(cat => {
+    const color = CUSTOM_COLORS[cat] || CUSTOM_COLORS.other;
+    const active = hiddenCats.has(cat) ? '' : 'active';
+    return `<div class="filter-pill ${active}" data-val="${cat}" style="--pill-color:${color}" onclick="Filters.toggle('${cat}')">${CAT_LABELS[cat]}</div>`;
+  }).join('');
+
+  container.innerHTML = html;
+},
+
+  updateDistrictSwitch(show) {
+    document.getElementById('district-switch-container').style.display = show ? 'block' : 'none';
+    if (show) document.getElementById('district-switch-input').checked = !hiddenCats.has(DISTRICT_PILL.key);
+  },
+
+  toggleDistrict(checked) {
+    if (checked) { hiddenCats.delete(DISTRICT_PILL.key); document.body.classList.remove('hide-' + DISTRICT_PILL.key); }
+    else { hiddenCats.add(DISTRICT_PILL.key); document.body.classList.add('hide-' + DISTRICT_PILL.key); }
+    Statistics.render();
+  },
+
+  // Shows (true) or hides (false) every rating/determination pill currently rendered.
+  // The district switch lives outside #filter-pills entirely now, so it's naturally
+  // unaffected by this — no more cards vanishing for a reason unrelated to the
+  // category pill someone just re-enabled.
+  setAll(show) {
+    document.querySelectorAll('#filter-pills .filter-pill[data-val]').forEach(p => {
+      const cat = p.dataset.val;
+      if (show) { hiddenCats.delete(cat); document.body.classList.remove('hide-' + cat); }
+      else { hiddenCats.add(cat); document.body.classList.add('hide-' + cat); }
+      p.classList.toggle('active', show);
+    });
+    Statistics.render();
+  }
+};
+
+// =====================================================================
+// LEGEND — automatic, shows only what's currently relevant
+// =====================================================================
+const Legend = {
+  update() {
+    const typesInTable = new Set(globalTableData.map(d => d.type));
+    const hCR = liveLayerState.cemeteries || typesInTable.has('cemeteries');
+    const hSurvey = liveLayerState.survey || typesInTable.has('survey');
+    const hHB = liveLayerState.bridges || typesInTable.has('bridges');
+    const hSelectBridges = liveLayerState.selectBridges || typesInTable.has('selectBridges');
+    const hNonSelectBridges = liveLayerState.nonSelectBridges || typesInTable.has('nonSelectBridges');
+    const hNR = liveLayerState.nrSites || typesInTable.has('nrSites');
+    const hDist = liveLayerState.nrDistricts || globalTableData.some(d => d.inDist);
+    // INDOT CRO Survey layers are Live-Layers-only — never appear in buffer results.
+    const hNrEligible = liveLayerState.nrEligible;
+    const hCroProject = liveLayerState.croProjectArea;
+    const hGeneralPolygon = liveLayerState.generalPolygon;
+    const hApe = liveLayerState.ape;
+
+    this.fillRatingSection('legend-section-survey', hSurvey, 'legend-circle');
+    this.fillRatingSection('legend-section-hb', hHB, 'legend-square');
+
+    document.getElementById('legend-section-cr').style.display = hCR ? 'block' : 'none';
+    document.getElementById('legend-section-selectbridges').style.display = hSelectBridges ? 'block' : 'none';
+    document.getElementById('legend-section-nonselectbridges').style.display = hNonSelectBridges ? 'block' : 'none';
+    document.getElementById('legend-section-nr').style.display = hNR ? 'block' : 'none';
+    document.getElementById('legend-section-districts').style.display = hDist ? 'block' : 'none';
+    document.getElementById('legend-section-nreligible').style.display = hNrEligible ? 'block' : 'none';
+    document.getElementById('legend-section-croproject').style.display = hCroProject ? 'block' : 'none';
+    document.getElementById('legend-section-generalpolygon').style.display = hGeneralPolygon ? 'block' : 'none';
+    document.getElementById('legend-section-ape').style.display = hApe ? 'block' : 'none';
+
+    const anyVisible = hCR || hSurvey || hHB || hSelectBridges || hNonSelectBridges || hNR || hDist
+                     || hNrEligible || hCroProject || hGeneralPolygon || hApe;
+    document.getElementById('legend-empty-msg').style.display = anyVisible ? 'none' : 'block';
+  },
+
+  fillRatingSection(sectionId, show, shapeClass) {
+    const section = document.getElementById(sectionId);
+    section.style.display = show ? 'block' : 'none';
+    if (!show) return;
+    if (section.querySelectorAll('.legend-item').length) return; // already built
+    const cats = ['contributing', 'notable', 'outstanding', 'non-contributing', 'demolished', 'other'];
+    const items = cats.map(cat => `<div class="legend-item"><span class="${shapeClass}" style="background:${CUSTOM_COLORS[cat]}"></span> ${CAT_LABELS[cat]}</div>`).join('');
+    section.innerHTML = `<h4>${section.querySelector('h4') ? section.querySelector('h4').innerText : ''}</h4>${items}`;
+  }
+};
+// =====================================================================
+// PANEL RESIZER — drag the handle to resize the results panel
+// =====================================================================
+const PanelResizer = {
+  init() {
+    const handle = document.getElementById('results-resizer');
+    if (!handle) return;
+    let dragging = false;
+    let rafPending = false;
+
+    const MIN_W = 280, MAX_W = 700;
+
+    const saved = localStorage.getItem('resultsPanelWidth');
+    if (saved) document.documentElement.style.setProperty('--results-w', saved + 'px');
+
+    const applyWidth = (clientX) => {
+      const w = Math.min(MAX_W, Math.max(MIN_W, window.innerWidth - clientX));
+      document.documentElement.style.setProperty('--results-w', w + 'px');
+      if (!rafPending) {
+        rafPending = true;
+        requestAnimationFrame(() => { if (map) map.invalidateSize(); rafPending = false; });
+      }
+    };
+
+    const start = (clientX) => { dragging = true; handle.classList.add('dragging'); document.body.style.userSelect = 'none'; };
+    const move = (clientX) => { if (dragging) applyWidth(clientX); };
+    const end = () => {
+      if (!dragging) return;
+      dragging = false; handle.classList.remove('dragging'); document.body.style.userSelect = '';
+      if (map) map.invalidateSize();
+      const w = getComputedStyle(document.documentElement).getPropertyValue('--results-w').trim();
+      localStorage.setItem('resultsPanelWidth', parseInt(w, 10));
+    };
+
+    handle.addEventListener('mousedown', e => { start(e.clientX); e.preventDefault(); });
+    window.addEventListener('mousemove', e => move(e.clientX));
+    window.addEventListener('mouseup', end);
+
+    handle.addEventListener('touchstart', e => { start(e.touches[0].clientX); }, { passive: true });
+    window.addEventListener('touchmove', e => { if (dragging) move(e.touches[0].clientX); }, { passive: true });
+    window.addEventListener('touchend', end);
+  }
+};
+</script>
+</body>
+</html>
