@@ -16,7 +16,7 @@ Or run it locally:
 
 1. Open `public/index.html` by double-clicking it (or right-click → Open with → your browser). No installation needed.
 2. You need an internet connection — the map, imagery, and property data all load live from Indiana state GIS servers.
-3. Set a buffer center (search an address, pin the map, or draw a polygon), set a radius, and the Results panel on the right fills in with nearby historic properties.
+3. Set your area of interest (search an address, pin the map, draw a polygon, or capture the current map view) — the Results panel on the right fills in with nearby historic properties.
 
 ## How it works
 
@@ -35,12 +35,13 @@ Type an address, lat/lon, or an ID and press Enter or click 🔍:
 | `DES:#######` | INDOT project by DES number |
 
 ### 2. Buffer Tool
-This sets the area you're reviewing. Three ways to set the center:
+This sets the area you're reviewing. Four ways to set it:
 - **Use Search Result** — center on whatever you just searched for
 - **Pin on Map** — click a point on the map
 - **Draw Polygon** — click multiple points to trace an area of potential effect
+- **Capture Map Extent** — use whatever's currently on screen as the area, no radius needed. Pan/zoom to the area you care about, click the button, and the results are queried directly against that view.
 
-Then set a radius (Feet / Meters / Miles). Everything in the Results panel and the map's colored dots is filtered to this buffer. **Clear Filter** resets it.
+For the first three, set a radius (Feet / Meters / Miles) — Capture Map Extent skips this since the captured view is already the area. Everything in the Results panel and the map's colored dots is filtered to this buffer. **Clear Filter** resets it.
 
 Clicking a dot on the map scrolls the Results panel to that record's card (and rings both); clicking a card does the same in reverse, panning the map to its marker. Either direction keeps the selection ring until you pick something else. NR Districts and INDOT eligibility boundaries (Determined Eligible / Not Eligible) are drawn as shaded polygons rather than a single dot — hovering or selecting one highlights its outline instead of ringing a marker. NR Districts have no centroid marker at all (a dot there would be indistinguishable from an individual NR site's star) — click the boundary itself, or its card, to select it.
 
@@ -50,7 +51,7 @@ Toggle on raw GIS layers from **DHPA** (NR Sites, County Survey points, Historic
 **DNR Managed Land** (state parks, forests, wildlife areas, nature preserves, etc.) works differently — it's not a Live Layer, so it isn't zoom-gated or opt-in. If it overlaps your buffer, it shows up automatically as a light-green shaded polygon on the map and a notice at the top of the Results panel (see below). It's a site-condition flag, not a historic property, so it has no filter pill and can't be hidden.
 
 ### 4. Results panel (right side)
-If your buffer overlaps **DNR Managed Land**, a fixed notice is pinned to the top of the panel — "⚠️ This project area overlaps DNR Managed Land" — listing the Unit Name, Subunit, Manager, and Owner for each overlapping unit. It's a reminder, not a result: no checkbox, no Check button, and it stays put above the scrollable list regardless of filters or sorting.
+If your buffer overlaps **DNR Managed Land**, a fixed notice is pinned to the top of the panel — "⚠️ This project area overlaps DNR Managed Land" — listing the Unit Name, Subunit, Manager, and Owner for each overlapping unit. It's a reminder, not a result: no checkbox, no SHAARD/Street View buttons, and it stays put above the scrollable list regardless of filters or sorting.
 
 Every property found in your buffer shows as a card with:
 - **Rating badge** — Outstanding, Notable, Contributing, Non-Contributing, Listed (NR), Demolished, Other, Cemeteries, Select Bridges, Non-Select Bridges (colored to match the map dots). Cemeteries and bridges carry no RATING field on file, so they're their own categories instead of being lumped under Other.

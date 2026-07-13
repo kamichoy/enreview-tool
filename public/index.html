@@ -285,8 +285,9 @@
           <button id="use-search-pin-btn" class="btn btn-set-location" onclick="Buffer.useSearchPin()" disabled>🔍 Use Search Result</button>
           <button id="set-location-btn" class="btn btn-set-location" onclick="Buffer.togglePinMode()">🖱️ Pin on Map</button>
           <button id="draw-polygon-btn" class="btn btn-set-location" onclick="Buffer.togglePolygonMode()">⬠ Draw Polygon</button>
+          <button id="capture-extent-btn" class="btn btn-set-location" onclick="Buffer.captureExtent()">🗺️ Capture Map Extent</button>
         </div>
-        <div id="buffer-status" class="buffer-status">Search an address, pin the map, or draw a polygon to set the buffer center.</div>
+        <div id="buffer-status" class="buffer-status">Search an address, pin the map, draw a polygon, or capture the current map view to set your area of interest.</div>
 
         <div class="radius-row">
           <input type="number" id="buffer-distance" value="1" min="0" step="any" oninput="Buffer.onRadiusChange()">
@@ -508,7 +509,7 @@ let isPolygonMode = false;
 let polygonPoints = [];
 let polygonPreviewLayer = null;
 let currentBufferCenter = null;
-let currentBufferMode = 'point';          // 'point' (circle around a location) | 'polygon' (true offset buffer around a sketch)
+let currentBufferMode = 'point';          // 'point' (circle around a location) | 'polygon' (true offset buffer around a sketch) | 'extent' (raw captured map view, no radius)
 let currentBufferSketch = null;           // turf polygon (lon/lat) of the raw sketch, for polygon mode
 let currentBufferGeometry = null;         // turf-buffered polygon actually used to query + draw, for polygon mode
 let currentBufferRadiusMeters = 0;
@@ -1135,6 +1136,33 @@ const Buffer = {
     if (pane) pane.style.pointerEvents = enabled ? '' : 'none';
   },
 
+  hasBuffer() {
+    if (currentBufferMode === 'polygon') return !!currentBufferSketch;
+    if (currentBufferMode === 'extent') return !!currentBufferGeometry;
+    return !!currentBufferCenter;
+  },
+
+  // Uses the current map view itself as the area of interest — no radius, no
+  // sketch, just whatever's on screen right now. A fourth way to set the buffer
+  // alongside search/pin/polygon, for "I've panned to the area I care about."
+  captureExtent() {
+    if (!map) return;
+    if (isBufferPinMode) this.togglePinMode();
+    if (isPolygonMode) this.cancelPolygonMode();
+    const b = map.getBounds();
+    const ring = [
+      [b.getWest(), b.getSouth()], [b.getEast(), b.getSouth()],
+      [b.getEast(), b.getNorth()], [b.getWest(), b.getNorth()],
+      [b.getWest(), b.getSouth()]
+    ];
+    currentBufferMode = 'extent';
+    currentBufferSketch = null;
+    currentBufferCenter = null;
+    currentBufferGeometry = turf.polygon([ring]);
+    document.getElementById('buffer-status').innerText = 'Map view captured.';
+    this.fetch();
+  },
+
   togglePinMode() {
     if (isPolygonMode) this.cancelPolygonMode();
     isBufferPinMode = !isBufferPinMode;
@@ -1237,19 +1265,22 @@ const Buffer = {
   },
 
   onRadiusChange: Utility.debounce(function () {
-    if (currentBufferMode === 'polygon' ? currentBufferSketch : currentBufferCenter) Buffer.fetch();
+    if (currentBufferMode !== 'extent' && Buffer.hasBuffer()) Buffer.fetch();
   }, 400),
 
   async fetch() {
-    const hasBuffer = currentBufferMode === 'polygon' ? !!currentBufferSketch : !!currentBufferCenter;
-    if (!hasBuffer) return;
-    const dist = parseFloat(document.getElementById('buffer-distance').value);
-    const unit = document.getElementById('buffer-unit').value;
-    if (isNaN(dist) || dist <= 0) return;
+    if (!this.hasBuffer()) return;
 
-    if (unit === 'Miles') currentBufferRadiusMeters = dist * 1609.34;
-    else if (unit === 'Meters') currentBufferRadiusMeters = dist;
-    else currentBufferRadiusMeters = dist * 0.3048;
+    // Extent mode has no radius — the captured map view IS the area of interest.
+    if (currentBufferMode !== 'extent') {
+      const dist = parseFloat(document.getElementById('buffer-distance').value);
+      const unit = document.getElementById('buffer-unit').value;
+      if (isNaN(dist) || dist <= 0) return;
+
+      if (unit === 'Miles') currentBufferRadiusMeters = dist * 1609.34;
+      else if (unit === 'Meters') currentBufferRadiusMeters = dist;
+      else currentBufferRadiusMeters = dist * 0.3048;
+    }
 
     bufferLayer.clearLayers();
 
@@ -1257,11 +1288,15 @@ const Buffer = {
       currentBufferGeometry = turf.buffer(currentBufferSketch, currentBufferRadiusMeters, { units: 'meters' });
       L.geoJSON(currentBufferSketch, { pane: 'bufferPane', interactive: false, style: { color: '#333', weight: 1.5, dashArray: '4,4', fill: false } }).addTo(bufferLayer);
       L.geoJSON(currentBufferGeometry, { pane: 'bufferPane', interactive: false, style: { color: '#0b9e3f', weight: 2, fillColor: '#0b9e3f', fillOpacity: 0.12 } }).addTo(bufferLayer);
+      map.fitBounds(bufferLayer.getBounds(), { padding: [30, 30] });
+    } else if (currentBufferMode === 'extent') {
+      L.geoJSON(currentBufferGeometry, { pane: 'bufferPane', interactive: false, style: { color: '#0b9e3f', weight: 2, fillColor: '#0b9e3f', fillOpacity: 0.12 } }).addTo(bufferLayer);
+      // No fitBounds here — the captured view is exactly what the user was just looking at.
     } else {
       L.marker(currentBufferCenter, { icon: Markers.createPinIcon(), pane: 'bufferPane', interactive: false }).addTo(bufferLayer);
       L.circle(currentBufferCenter, { radius: currentBufferRadiusMeters, color: '#0b9e3f', weight: 2, fillColor: '#0b9e3f', fillOpacity: 0.12, pane: 'bufferPane', interactive: false }).addTo(bufferLayer);
+      map.fitBounds(bufferLayer.getBounds(), { padding: [30, 30] });
     }
-    map.fitBounds(bufferLayer.getBounds(), { padding: [30, 30] });
 
     document.getElementById('dashboard').innerHTML = `<div class="empty-state"><h3>⏳ Querying State Servers...</h3></div>`;
     this.updateSummary(true);
@@ -1273,7 +1308,7 @@ const Buffer = {
 
     await Promise.all(pointKeys.map(key => new Promise(resolve => {
       const q = L.esri.query({ url: LAYER_DEFS[key].url });
-      (currentBufferMode === 'polygon' ? q.intersects(currentBufferGeometry) : q.nearby(currentBufferCenter, currentBufferRadiusMeters))
+      (currentBufferMode === 'point' ? q.nearby(currentBufferCenter, currentBufferRadiusMeters) : q.intersects(currentBufferGeometry))
         .run((err, fc) => {
           if (!err && fc && fc.features) fc.features.forEach(f => { f.properties._layerKey = key; allFeatures.push(f); });
           resolve();
@@ -1283,7 +1318,7 @@ const Buffer = {
     // Districts queried separately — polygon geometry, used for point-in-polygon + drawn on map
     const districtFeatures = await new Promise(resolve => {
       const q = L.esri.query({ url: LAYER_DEFS.nrDistricts.url });
-      (currentBufferMode === 'polygon' ? q.intersects(currentBufferGeometry) : q.nearby(currentBufferCenter, currentBufferRadiusMeters))
+      (currentBufferMode === 'point' ? q.nearby(currentBufferCenter, currentBufferRadiusMeters) : q.intersects(currentBufferGeometry))
         .run((err, fc) => resolve(!err && fc && fc.features ? fc.features : []));
     });
     liveDistrictFeatures = districtFeatures.map(f => ({
@@ -1300,7 +1335,7 @@ const Buffer = {
     // a fixed banner (ManagedLandNotice.render) and a shaded reference polygon on the map.
     const managedLandFeatures = await new Promise(resolve => {
       const q = L.esri.query({ url: LAYER_DEFS.managedLands.url });
-      (currentBufferMode === 'polygon' ? q.intersects(currentBufferGeometry) : q.nearby(currentBufferCenter, currentBufferRadiusMeters))
+      (currentBufferMode === 'point' ? q.nearby(currentBufferCenter, currentBufferRadiusMeters) : q.intersects(currentBufferGeometry))
         .run((err, fc) => resolve(!err && fc && fc.features ? fc.features : []));
     });
     globalManagedLands = managedLandFeatures.map(f => {
@@ -1468,10 +1503,12 @@ const Buffer = {
   },
 
   updateSummary(loading) {
-    const hasBuffer = currentBufferMode === 'polygon' ? !!currentBufferSketch : !!currentBufferCenter;
+    const hasBuffer = this.hasBuffer();
     const centerEl = document.getElementById('summary-center');
     if (currentBufferMode === 'polygon' && currentBufferSketch) {
       centerEl.innerText = `Polygon (${currentBufferSketch.geometry.coordinates[0].length - 1} pts)`;
+    } else if (currentBufferMode === 'extent' && currentBufferGeometry) {
+      centerEl.innerText = 'Captured Map View';
     } else if (currentBufferCenter) {
       centerEl.innerText = `${currentBufferCenter[0].toFixed(4)}, ${currentBufferCenter[1].toFixed(4)}`;
     } else {
@@ -1479,8 +1516,11 @@ const Buffer = {
     }
     const dist = document.getElementById('buffer-distance').value;
     const unit = document.getElementById('buffer-unit').value;
-    document.getElementById('summary-radius').innerText = hasBuffer ? `${dist} ${unit}` : '—';
+    document.getElementById('summary-radius').innerText = currentBufferMode === 'extent' ? 'N/A' : (hasBuffer ? `${dist} ${unit}` : '—');
     document.getElementById('summary-results').innerText = loading ? '…' : (hasBuffer ? globalTableData.length : '—');
+    // Radius is meaningless in extent mode — the captured view is the area itself.
+    document.getElementById('buffer-distance').disabled = currentBufferMode === 'extent';
+    document.getElementById('buffer-unit').disabled = currentBufferMode === 'extent';
   },
 
   clear() {
@@ -1489,7 +1529,7 @@ const Buffer = {
     bufferLayer.clearLayers(); districtLayer.clearLayers(); indotResultLayer.clearLayers(); managedLandsLayer.clearLayers();
     globalTableData = []; liveDistrictFeatures = []; globalManagedLands = []; markerRegistry = {}; rowRegistry = {};
     boundaryRegistry = {}; boundaryBaseStyle = {}; selectedShaard = null;
-    document.getElementById('buffer-status').innerText = 'Search an address, pin the map, or draw a polygon to set the buffer center.';
+    document.getElementById('buffer-status').innerText = 'Search an address, pin the map, draw a polygon, or capture the current map view to set your area of interest.';
     document.getElementById('search-input').value = '';
     if (isBufferPinMode) this.togglePinMode();
     if (isPolygonMode) this.cancelPolygonMode();
@@ -1873,7 +1913,7 @@ const Table = {
     markerRegistry = {}; rowRegistry = {};
 
     if (globalTableData.length === 0) {
-      const hasBuffer = currentBufferMode === 'polygon' ? !!currentBufferSketch : !!currentBufferCenter;
+      const hasBuffer = Buffer.hasBuffer();
       document.getElementById('dashboard').innerHTML = hasBuffer
         ? `<div class="empty-state"><h3>No Historic Properties Found</h3><p>Try expanding your buffer radius.</p></div>`
         : `<div class="empty-state"><h3>Ready for Analysis</h3><p>Pin a <b>location</b> on the map to begin.</p></div>`;
@@ -2384,7 +2424,10 @@ const Statistics = {
 };
 
 // =====================================================================
-// FILTERS (pills — scoped to what's actually visible in the current map extent)
+// FILTERS (pills — scoped to what's visible in the current map extent, EXCEPT
+// buffer results: once a buffer is active it's already a deliberate, bounded
+// result set, so its pills cover the whole buffer regardless of pan/zoom.
+// Extent-scoping still applies to Live Layers, which can span the whole state.)
 // =====================================================================
 const Filters = {
   toggle(cat) {
@@ -2396,11 +2439,12 @@ const Filters = {
   },
 
   // Recomputes which categories currently have at least one visible feature
-  // (buffer results + on-map live layers) within the map's current bounds,
-  // and re-renders the pill row to only offer those.
+  // (buffer results + on-map live layers) and re-renders the pill row to only
+  // offer those. Buffer results are exempt from the bounds check — see banner above.
 updateAvailable() {
   if (!map) return;
   const bounds = map.getBounds();
+  const hasBuffer = Buffer.hasBuffer();
   const catsInView = new Set();
   // The district switch only ever filters County Survey dots, so only its
   // presence — not any other district-overlapping type — controls whether
@@ -2408,7 +2452,7 @@ updateAvailable() {
   let surveyDistrictInView = false;
 
   globalTableData.forEach(d => {
-    if (!bounds.contains([d.lat, d.lon])) return;
+    if (!hasBuffer && !bounds.contains([d.lat, d.lon])) return;
     catsInView.add(d.cat);
     if (d.inDist && d.type === 'survey') surveyDistrictInView = true;
   });
