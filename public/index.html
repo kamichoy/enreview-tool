@@ -157,6 +157,9 @@
   .check-btn-group { display: flex; gap: 6px; flex-wrap: wrap; }
   .rating-badge { padding: 3px 8px; border-radius: 12px; font-size: 0.78em; font-weight: 700; color: white; border: 1px solid rgba(0,0,0,0.1); }
   .district-tag { background: var(--accent-purple); color: white; padding: 2px 7px; border-radius: 4px; font-size: 0.78em; font-weight: 600; }
+  /* Additive badges — layered alongside the rating badge, never replace it */
+  .bridge-tag { background: #495057; color: white; padding: 2px 7px; border-radius: 4px; font-size: 0.78em; font-weight: 600; }
+  .confirmed-dup-tag { color: white; padding: 2px 7px; border-radius: 4px; font-size: 0.78em; font-weight: 600; }
   .info-panel { background: #f8f9fa; border: 1px solid var(--border); border-radius: 6px; padding: 6px 8px; font-size: 0.75em; margin-bottom: 6px; }
   .info-panel-row { display: flex; justify-content: space-between; gap: 8px; padding: 1px 0; }
   .info-panel-row .label { color: var(--text-muted); }
@@ -197,7 +200,9 @@
   .modal-close-btn { background: none; border: none; font-size: 1.1em; cursor: pointer; color: #888; }
   .modal-body { padding: 14px 18px; overflow-y: auto; flex: 1; }
   .export-group { margin-bottom: 14px; }
-  .export-group-title { font-size: 0.8em; font-weight: 700; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.03em; margin-bottom: 6px; cursor: pointer; user-select: none; display: flex; align-items: center; gap: 6px; }
+  .export-group-title { font-size: 0.8em; font-weight: 700; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.03em; margin-bottom: 6px; user-select: none; display: flex; align-items: center; gap: 6px; }
+  .export-group-select-all { width: 14px; height: 14px; cursor: pointer; flex: 0 0 auto; }
+  .export-group-label { display: flex; align-items: center; gap: 6px; cursor: pointer; flex: 1; }
   .export-group-arrow { display: inline-block; transition: transform 0.15s ease; font-size: 0.9em; }
   .export-group-arrow.collapsed { transform: rotate(-90deg); }
   .export-group-count { font-weight: 400; text-transform: none; letter-spacing: normal; }
@@ -238,12 +243,17 @@
   body.hide-listed .cat-listed { display: none !important; }
   body.hide-demolished .cat-demolished { display: none !important; }
   body.hide-other .cat-other { display: none !important; }
-  body.hide-cemeteries .cat-cemeteries { display: none !important; }
+  body.hide-cemeteries .cat-cemeteries, body.hide-cemeteries .dup-tag-cemeteries { display: none !important; }
   body.hide-selectBridge .cat-selectBridge { display: none !important; }
   body.hide-nonSelectBridge .cat-nonSelectBridge { display: none !important; }
   body.hide-nrhpEligible .cat-nrhpEligible { display: none !important; }
   body.hide-nrhpNotEligible .cat-nrhpNotEligible { display: none !important; }
   body.hide-inDistrict .type-survey.in-district-item { display: none !important; }
+  /* Historic Bridge pill — a rating badge stays on these cards (see bridgeTag), so
+     this is an additive filter dimension alongside cat, not part of CAT_LABELS.
+     Covers actual Historic Bridge records (type-bridges) and County Survey records
+     confirmed as a duplicate of one (dup-tag-bridges). */
+  body.hide-historicBridge .type-bridges, body.hide-historicBridge .dup-tag-bridges { display: none !important; }
 
   ::-webkit-scrollbar { width: 9px; height: 9px; }
   ::-webkit-scrollbar-thumb { background: #d3d9de; border-radius: 5px; }
@@ -441,6 +451,13 @@ const MANAGED_LAND_COLOR = '#4caf50';
 
 const DISTRICT_PILL = { key: 'inDistrict', label: 'In Historic District', color: '#6f42c1' };
 
+// Historic Bridges keep their real NR rating as cat (see bridgeTag) rather than being
+// folded into their own cat like Select/Non-Select Bridges — so this pill is a second,
+// additive filter dimension alongside the CAT_LABELS pills, not part of them. Matches
+// actual Historic Bridge records and County Survey records confirmed as a duplicate of
+// one (see Table.renderCard's dup-tag-bridges class / DuplicateOverrides.tagSurveySide).
+const HISTORIC_BRIDGE_PILL = { key: 'historicBridge', label: 'Historic Bridge', color: '#495057' };
+
 const MIN_LIVE_ZOOM = 14;
 
 // Cemeteries-layer (CR-) and County Survey (bare IHSSI) records often represent the
@@ -606,15 +623,25 @@ const DuplicateOverrides = {
       if (!d.dupOf) return;
       const ov = this.get(d.shaard, d.dupOf);
       d.dupStatus = ov ? ov.status : 'flagged';
+      if (d.dupStatus === 'confirmed') this.tagSurveySide(d, byShaard[d.dupOf]);
     });
 
     Object.values(duplicateOverrides).forEach(ov => {
       if (ov.status !== 'confirmed') return;
       const A = byShaard[ov.a], B = byShaard[ov.b];
       if (!A || !B) return; // one side isn't in this fetch's radius — nothing to link
-      if (!A.dupOf) { A.dupOf = B.shaard; A.dupDistanceM = null; A.dupStatus = 'confirmed'; A.dupManual = true; }
-      if (!B.dupOf) { B.dupOf = A.shaard; B.dupDistanceM = null; B.dupStatus = 'confirmed'; B.dupManual = true; }
+      if (!A.dupOf) { A.dupOf = B.shaard; A.dupDistanceM = null; A.dupStatus = 'confirmed'; A.dupManual = true; this.tagSurveySide(A, B); }
+      if (!B.dupOf) { B.dupOf = A.shaard; B.dupDistanceM = null; B.dupStatus = 'confirmed'; B.dupManual = true; this.tagSurveySide(B, A); }
     });
+  },
+
+  // A confirmed County Survey duplicate gets an additive "Cemeteries"/"Bridges"
+  // badge (see d.confirmedDupTag in Table.renderCard) without touching d.cat — the
+  // survey record keeps its own rating/color/filter bucket/export group exactly as
+  // it was, same reasoning as bridgeTag on Historic Bridges.
+  tagSurveySide(d, other) {
+    if (!d || !other || d.type !== 'survey') return;
+    d.confirmedDupTag = other.type === 'cemeteries' ? 'cemeteries' : 'bridges';
   }
 };
 
@@ -687,11 +714,12 @@ const Utility = {
   // "[ADDRESS]"/"[LISTED DATE]" placeholder in the exported text.
   getExportLine(d) {
     const name = (d.name || '').trim() || '[NAME]';
-    // Export shows one row per confirmed duplicate pair (see Export.isDupPrimary) —
-    // this note is how the dropped ID still ends up in the letter, instead of just
-    // disappearing. Looks up the other record so its ID is formatted the same way
-    // getExportId would show it (e.g. a bare IHSSI number gets its "#" prefix), not
-    // just the raw internal key.
+    // Both sides of a confirmed duplicate pair export as their own line (see
+    // Export.candidates) — this note cross-references the other row instead of
+    // silently dropping it, so nothing is lost if the match turns out to be wrong.
+    // Looks up the other record so its ID is formatted the same way getExportId
+    // would show it (e.g. a bare IHSSI number gets its "#" prefix), not just the
+    // raw internal key.
     const dupOther = (d.dupOf && d.dupStatus === 'confirmed') ? globalTableData.find(x => x.shaard === d.dupOf) : null;
     const dupNote = dupOther ? ` (confirmed duplicate of ${this.getExportId(dupOther) || dupOther.shaard})` : '';
     // Eligibility determinations cite whatever IHSSI number the INDOT survey has
@@ -720,6 +748,11 @@ const Utility = {
   // plausibly be the same site as a CR- cemetery record.
   looksLikeCemeteryName(name) {
     return /\b(cemetery|cemeteries|cem|graveyard|burial|burying)\b/i.test(name || '');
+  },
+  // Same rationale as looksLikeCemeteryName — the County Survey layer has no field
+  // marking a record as a bridge, so DuplicateEngine goes off the name text instead.
+  looksLikeBridgeName(name) {
+    return /\b(bridge|br\.?|culvert)\b/i.test(name || '');
   },
   // Lightweight, dependency-free name-similarity signal for DuplicateEngine — not a
   // hard match gate, just a confidence booster surfaced in the duplicate tag's tooltip.
@@ -976,8 +1009,8 @@ const Search = {
     const query = document.getElementById('search-input').value.trim();
     if (!query) return;
 
-    const coordsMatch = query.match(/^-?\d+(\.\d+)?,\s*-?\d+(\.\d+)?$/);
-    if (coordsMatch) { Buffer.setSearchPin(query.split(',').map(n => parseFloat(n.trim()))); return; }
+    const coords = this.parseLatLon(query);
+    if (coords) { Buffer.setSearchPin(coords); return; }
 
     if (await this.tryIdLookup(query)) return;
 
@@ -1001,7 +1034,7 @@ const Search = {
   onInput(value) {
     clearTimeout(searchSuggestTimer);
     const q = value.trim();
-    if (q.length < 3 || this.looksLikeId(q) || /^-?\d+(\.\d+)?,\s*-?\d+(\.\d+)?$/.test(q)) {
+    if (q.length < 3 || this.looksLikeId(q) || this.parseLatLon(q)) {
       this.hideSuggestions();
       return;
     }
@@ -1010,6 +1043,25 @@ const Search = {
 
   looksLikeId(q) {
     return /^(NBI:|DES:|HB-|CR-|NR-)/i.test(q) || /^\d{3}-\d{3}-\d+$/.test(q);
+  },
+
+  // Accepts plain "lat, lon" (e.g. "39.77, -86.15") as well as degree-symbol/
+  // compass-letter coordinates copy-pasted from Google Maps, e.g.
+  // "40.486497°N, 085.950136°W" — those come with invisible bidi marks (U+200E/
+  // U+200F/U+200B) wrapped around the compass letter, so those are stripped first.
+  // Returns [lat, lon] or null.
+  parseLatLon(query) {
+    const cleaned = query.replace(new RegExp('[\\u200B\\u200E\\u200F]', 'g'), '').trim();
+    const token = '(-?\\d+(?:\\.\\d+)?)\\s*°?\\s*([NSEW])?';
+    const m = cleaned.match(new RegExp(`^${token}\\s*,\\s*${token}$`, 'i'));
+    if (!m) return null;
+    let lat = parseFloat(m[1]);
+    let lon = parseFloat(m[3]);
+    const latDir = (m[2] || '').toUpperCase();
+    const lonDir = (m[4] || '').toUpperCase();
+    if (latDir === 'S') lat = -Math.abs(lat); else if (latDir === 'N') lat = Math.abs(lat);
+    if (lonDir === 'W') lon = -Math.abs(lon); else if (lonDir === 'E') lon = Math.abs(lon);
+    return [lat, lon];
   },
 
   async fetchSuggestions(q) {
@@ -1430,6 +1482,11 @@ const Buffer = {
       tableData.push({
         shaard, name, rating, cat,
         type: layerKey,
+        // Additive badge, independent of cat — Historic Bridges still show their real
+        // NR rating (cat is untouched), but also get a "Historic Bridge" chip so
+        // they're visually identifiable as bridges the same way Select/Non-Select
+        // Bridges already are via their own dedicated cat.
+        bridgeTag: layerKey === 'bridges',
         lat: f.geometry.coordinates[1], lon: f.geometry.coordinates[0],
         weight: Utility.getRatingWeight(cat),
         inDist: "",
@@ -1498,6 +1555,7 @@ const Buffer = {
 
     DistrictEngine.check();
     Table.render();
+    document.querySelector('.results-list').scrollTop = 0;
     this.updateSummary(false);
     Legend.update();
   },
@@ -1537,6 +1595,7 @@ const Buffer = {
     searchPinLayer.clearLayers();
     document.getElementById('use-search-pin-btn').disabled = true;
     Table.render();
+    document.querySelector('.results-list').scrollTop = 0;
     ManagedLandNotice.render();
     this.updateSummary(false);
     document.getElementById('summary-results').innerText = '—';
@@ -1644,14 +1703,13 @@ const DistrictEngine = {
 // to catch.
 const DUPLICATE_GROUPS = [
   { a: d => d.type === 'cemeteries', b: d => d.type === 'survey' && Utility.looksLikeCemeteryName(d.name) },
-  { a: d => d.type === 'bridges', b: d => d.type === 'selectBridges' || d.type === 'nonSelectBridges' }
+  { a: d => d.type === 'bridges', b: d => d.type === 'selectBridges' || d.type === 'nonSelectBridges' },
+  // County Survey has no field marking a record as a bridge, same gap as the
+  // cemeteries case above — go off bridge-like name text instead, matched against
+  // all three bridge-describing layers (Historic + Select + Non-Select).
+  { a: d => d.type === 'bridges' || d.type === 'selectBridges' || d.type === 'nonSelectBridges',
+    b: d => d.type === 'survey' && Utility.looksLikeBridgeName(d.name) }
 ];
-
-// Which side of a confirmed duplicate pair is the "named" record worth citing in the
-// letter (a cemetery entry, a Historic Bridge) vs. the ID-only inventory record with
-// no name of its own (a bare IHSSI survey point, an NBI bridge number) — used by
-// Export to show one consolidated line per pair instead of two. See Export.isDupPrimary.
-const DUP_EXPORT_PRIMARY_RANK = { cemeteries: 1, bridges: 1, survey: 0, selectBridges: 0, nonSelectBridges: 0 };
 
 // =====================================================================
 // DUPLICATE ENGINE — flags likely-duplicate records across unrelated GIS
@@ -1662,7 +1720,7 @@ const DUP_EXPORT_PRIMARY_RANK = { cemeteries: 1, bridges: 1, survey: 0, selectBr
 // =====================================================================
 const DuplicateEngine = {
   check(tableData) {
-    tableData.forEach(d => { d.dupOf = null; d.dupDistanceM = null; d.dupNameMatch = false; });
+    tableData.forEach(d => { d.dupOf = null; d.dupDistanceM = null; d.dupNameMatch = false; d.confirmedDupTag = null; });
     DUPLICATE_GROUPS.forEach(g => this.pairGroups(tableData, g.a, g.b));
   },
 
@@ -1757,10 +1815,13 @@ icon(shape, fill, stroke, strokeWidth, cat, extraClass) {
   });
 },
 
-createCustomIcon(shaard, category, inDist, type) {
+createCustomIcon(shaard, category, inDist, type, confirmedDupTag) {
   // type-X lets the "In Historic District" switch scope its hide rule to just
-  // County Survey dots instead of every district-overlapping result.
-  const extra = `${inDist ? 'in-district-item' : ''} type-${type || 'unknown'}`.trim();
+  // County Survey dots instead of every district-overlapping result. dup-tag-X
+  // mirrors the same class Table.renderCard puts on a confirmed-duplicate's card,
+  // so the Historic Bridge/Cemeteries pills hide the map dot too, not just the card.
+  const dupTagClass = confirmedDupTag ? `dup-tag-${confirmedDupTag}` : '';
+  const extra = `${inDist ? 'in-district-item' : ''} type-${type || 'unknown'} ${dupTagClass}`.trim();
 
   // Cemeteries have no rating data — one fixed style, matching the legend, regardless of category.
   if (Utility.isCemetery(shaard)) {
@@ -1941,8 +2002,14 @@ const Table = {
       }
     });
 
+    const listEl = document.querySelector('.results-list');
+    const savedScrollTop = listEl.scrollTop;
     document.getElementById('dashboard').innerHTML = html;
-    document.querySelector('.results-list').scrollTop = 0;
+    // Preserve scroll position by default — render() is also called for in-place
+    // edits (Add Data save/open/cancel, duplicate confirm/reject) that shouldn't
+    // jump the list back to the top. Callers for a genuine new query/clear reset
+    // scrollTop themselves right after calling render().
+    listEl.scrollTop = savedScrollTop;
 
     // Register card elements now that they exist in the DOM
     document.querySelectorAll('.result-card[data-shaard]').forEach(card => { rowRegistry[card.dataset.shaard] = card; });
@@ -1958,21 +2025,22 @@ const Table = {
   // Split out of render() so a failure building one row's markup/marker can be
   // caught there without losing every other row in the list.
   renderCard(d) {
-    const isCemetery = Utility.isCemetery(d.shaard);
     const isBridgeRef = d.type === 'selectBridges' || d.type === 'nonSelectBridges';
     const isIndotBoundary = d.type === 'nrEligible' || d.type === 'generalPolygon';
     const urlArg = d.url ? `'${d.url}'` : 'null';
 
-    // Cemeteries and Select/Non-Select Bridges have no RATING field in the source
-    // data — don't show a fabricated "Other" tag. INDOT boundaries show their
-    // determination as the tag instead of a rating.
+    // Select/Non-Select Bridges have no RATING field in the source data — don't show
+    // a fabricated "Other" tag. INDOT boundaries show their determination as the tag
+    // instead of a rating.
     let ratingBadge = '';
     if (isIndotBoundary) {
       ratingBadge = `<span class="rating-badge" style="background-color:${CUSTOM_COLORS[d.cat]}; color:#fff;">${CAT_LABELS[d.cat]}</span>`;
-    } else if (!isCemetery && !isBridgeRef) {
-      // d.cat is already resolved to 'cemeteries' at data-build time for County Survey
-      // points that read as a cemetery by name (no RATING field on file) — CAT_LABELS
-      // gives the right badge text directly, same as the 'listed' case below.
+    } else if (!isBridgeRef) {
+      // Cemeteries (real CR- records, and County Survey points that read as a
+      // cemetery by name) have no RATING field either — d.cat is already resolved
+      // to 'cemeteries' at data-build time for both, so CAT_LABELS gives the right
+      // badge text directly instead of the fabricated/missing d.rating, same as the
+      // 'listed' case below.
       const displayRating = d.cat === 'listed' ? 'Listed' : d.cat === 'cemeteries' ? CAT_LABELS[d.cat] : d.rating;
       const badgeColor = CUSTOM_COLORS[d.cat] || CUSTOM_COLORS.other;
       const textColor = badgeColor === CUSTOM_COLORS.other ? '#333' : '#fff';
@@ -1982,6 +2050,15 @@ const Table = {
     // guarantee they're free of "<"/">" — unescaped, one bad character here can corrupt
     // the HTML structure for every card rendered after it, not just this one.
     const districtTag = d.inDist ? `<span class="district-tag">${Utility.escapeHtml(d.inDist)}</span>` : '';
+    const bridgeTag = d.bridgeTag ? `<span class="bridge-tag">Historic Bridge</span>` : '';
+    // The adjacent dupTag ("✔ Confirmed duplicate of ...") already says this is a
+    // confirmed match — this badge just needs to say what it's a match to, same
+    // label/color as the record type's own tag elsewhere (Cemeteries rating badge,
+    // Historic Bridge's bridge-tag), not a redundant "Confirmed ..." wording. Also
+    // reusing that same label/color makes it filterable by the same pill — see the
+    // dup-tag-<confirmedDupTag> class on the card below and the CSS hide rules.
+    const confirmedDupTag = d.confirmedDupTag
+      ? `<span class="confirmed-dup-tag" style="background-color:${d.confirmedDupTag === 'cemeteries' ? CUSTOM_COLORS.cemeteries : HISTORIC_BRIDGE_PILL.color};">${d.confirmedDupTag === 'cemeteries' ? CAT_LABELS.cemeteries : HISTORIC_BRIDGE_PILL.label}</span>` : '';
     const dupTag = Table.renderDupTag(d);
     const nameHtml = isBridgeRef
       ? Utility.formatBridgeInfo(d.bridgeInfo) + (d.url ? '' : `<div class="bridge-note">No HB/IHSSI record on file — Street View only</div>`)
@@ -1992,14 +2069,15 @@ const Table = {
     // determination label instead for INDOT boundary rows.
     const displayId = isIndotBoundary ? CAT_LABELS[d.cat] : d.shaard;
 
-    return `<div class="result-card cat-${d.cat} type-${d.type} ${d.inDist ? 'in-district-item' : ''} ${d.reviewed ? 'reviewed-row' : ''}" data-shaard="${d.shaard}"                  onmouseenter="Markers.highlight('${d.shaard}')" onmouseleave="Markers.unhighlight('${d.shaard}')"
+    const dupTagClass = d.confirmedDupTag ? `dup-tag-${d.confirmedDupTag}` : '';
+    return `<div class="result-card cat-${d.cat} type-${d.type} ${dupTagClass} ${d.inDist ? 'in-district-item' : ''} ${d.reviewed ? 'reviewed-row' : ''}" data-shaard="${d.shaard}"                  onmouseenter="Markers.highlight('${d.shaard}')" onmouseleave="Markers.unhighlight('${d.shaard}')"
                   onclick="Table.focusRow(event, '${d.shaard}')">
         <div class="result-card-top">
           <span class="result-id">${Utility.escapeHtml(displayId)}</span>
           <input type="checkbox" class="done-checkbox" title="Mark as reviewed" ${d.reviewed ? 'checked' : ''} onclick="event.stopPropagation()" onchange="Table.toggleReview('${d.shaard}', this.checked)">
         </div>
         ${nameHtml}
-        <div class="result-meta">${ratingBadge}${districtTag}${dupTag}</div>
+        <div class="result-meta">${ratingBadge}${bridgeTag}${confirmedDupTag}${districtTag}${dupTag}</div>
         <div class="result-actions">
           <div class="check-btn-group">
             ${d.url ? `<button class="check-btn" onclick="event.stopPropagation(); Utility.openShaardTab(${urlArg})">SHAARD</button>` : ''}
@@ -2177,14 +2255,15 @@ const Table = {
     let ratingBadge = '';
     if (isIndotBoundary) {
       ratingBadge = `<span class="rating-badge" style="background-color:${CUSTOM_COLORS[d.cat]}; color:#fff;">${CAT_LABELS[d.cat]}</span>`;
-    } else if (!Utility.isCemetery(d.shaard) && !isBridgeRef) {
+    } else if (!isBridgeRef) {
+      // Same "cat already resolved to 'cemeteries'" reasoning as Table.renderCard.
       const displayRating = d.cat === 'listed' ? 'Listed' : d.cat === 'cemeteries' ? CAT_LABELS[d.cat] : d.rating;
       const badgeColor = CUSTOM_COLORS[d.cat] || CUSTOM_COLORS.other;
       const textColor = badgeColor === CUSTOM_COLORS.other ? '#333' : '#fff';
       ratingBadge = `<span class="rating-badge" style="background-color:${badgeColor}; color:${textColor};">${Utility.escapeHtml(displayRating)}</span>`;
     }
 
-    const marker = L.marker([d.lat, d.lon], { icon: Markers.createCustomIcon(d.shaard, d.cat, d.inDist, d.type) });
+    const marker = L.marker([d.lat, d.lon], { icon: Markers.createCustomIcon(d.shaard, d.cat, d.inDist, d.type, d.confirmedDupTag) });
     const popupRating = (ratingBadge && !isIndotBoundary) ? `Rating: ${ratingBadge}<br>` : '';
     const popupBody = isBridgeRef ? Utility.formatBridgeInfo(d.bridgeInfo)
                      : isIndotBoundary ? Utility.formatInfoRows(d.indotFields)
@@ -2294,22 +2373,7 @@ const Export = {
       // Historic District" map switch, just always applied here regardless of
       // the switch's current state.
       && !(d.type === 'survey' && d.inDist)
-      // Confirmed duplicate pairs consolidate to one line (see isDupPrimary) — the
-      // non-primary side of the pair is dropped from the list entirely rather than
-      // shown as a separate, redundant row.
-      && this.isDupPrimary(d)
     );
-  },
-
-  // Which side of a confirmed duplicate pair gets the export row — the named/rated
-  // record (DUP_EXPORT_PRIMARY_RANK) wins; its line cites the other side's ID in a
-  // note instead of listing both separately (see Utility.getExportLine). Unconfirmed
-  // or unpaired records are always their own row.
-  isDupPrimary(d) {
-    if (!d.dupOf || d.dupStatus !== 'confirmed') return true;
-    const other = globalTableData.find(x => x.shaard === d.dupOf);
-    if (!other) return true;
-    return (DUP_EXPORT_PRIMARY_RANK[d.type] || 0) >= (DUP_EXPORT_PRIMARY_RANK[other.type] || 0);
   },
 
   renderList() {
@@ -2325,10 +2389,14 @@ const Export = {
       const groupItems = items.filter(g.match);
       if (!groupItems.length) return '';
       const collapsed = exportCollapsedGroups.has(g.key);
+      const allSelected = groupItems.every(d => exportSelected.has(d.shaard));
       const rows = groupItems.map(d => this.renderRow(d)).join('');
       return `<div class="export-group">
-          <div class="export-group-title" onclick="Export.toggleGroup('${g.key}')">
-            <span class="export-group-arrow ${collapsed ? 'collapsed' : ''}">▾</span>${g.label} <span class="export-group-count">(${groupItems.length})</span>
+          <div class="export-group-title">
+            <input type="checkbox" class="export-group-select-all" title="Select/deselect all in this category" ${allSelected ? 'checked' : ''} onclick="event.stopPropagation()" onchange="Export.toggleGroupSelection('${g.key}', this.checked)">
+            <span class="export-group-label" onclick="Export.toggleGroup('${g.key}')">
+              <span class="export-group-arrow ${collapsed ? 'collapsed' : ''}">▾</span>${g.label} <span class="export-group-count">(${groupItems.length})</span>
+            </span>
           </div>
           <div class="export-group-rows ${collapsed ? 'collapsed' : ''}">${rows}</div>
         </div>`;
@@ -2341,15 +2409,28 @@ const Export = {
     this.renderList();
   },
 
+  // Per-category select all/none — mirrors the individual row checkboxes but
+  // applies to every candidate row in one category at once (see LiveLayers.toggleGroup
+  // for the analogous all-on/all-off pattern used elsewhere in the app).
+  toggleGroupSelection(key, checked) {
+    const group = EXPORT_GROUPS.find(g => g.key === key);
+    if (!group) return;
+    this.candidates().filter(group.match).forEach(d => {
+      if (checked) exportSelected.add(d.shaard); else exportSelected.delete(d.shaard);
+    });
+    this.renderList();
+  },
+
   renderRow(d) {
     const fields = Table.getAddDataFields(d);
     const checked = exportSelected.has(d.shaard) ? 'checked' : '';
     const missing = fields.some(f => !(d[f.key] || '').trim());
     const fieldInputs = fields.map(f => `<input type="text" class="export-row-field ${(d[f.key] || '').trim() ? '' : 'missing'}" placeholder="${Utility.escapeHtml(f.label)}" value="${Utility.escapeHtml(d[f.key] || '')}" onclick="event.stopPropagation()" onchange="Export.updateField('${d.shaard}', '${f.key}', this.value)">`).join('');
-    // Consolidated confirmed-duplicate pairs show as one row (see isDupPrimary) —
-    // this note is the only on-screen sign the other ID is folded into this line.
+    // Both sides of a confirmed duplicate pair still get their own export row
+    // (safer than picking one to drop) — this note just cross-references the two
+    // so neither reads as an unrelated extra site.
     const dupNote = (d.dupOf && d.dupStatus === 'confirmed')
-      ? `<div class="export-row-dupnote">Consolidated with confirmed duplicate ${Utility.escapeHtml(d.dupOf)}</div>` : '';
+      ? `<div class="export-row-dupnote">Confirmed duplicate of ${Utility.escapeHtml(d.dupOf)}</div>` : '';
     return `<div class="export-row ${missing ? 'missing-field' : ''}" data-shaard="${d.shaard}">
         <input type="checkbox" ${checked} onchange="Export.toggle('${d.shaard}', this.checked)">
         <span class="export-row-name"><span class="n">${Utility.escapeHtml(d.name || '[NAME]')}</span><span class="id">${Utility.escapeHtml(Utility.getExportId(d))}</span>${dupNote}</span>
@@ -2450,11 +2531,16 @@ updateAvailable() {
   // presence — not any other district-overlapping type — controls whether
   // the switch is worth showing.
   let surveyDistrictInView = false;
+  // Historic Bridge pill is additive to cat (see HISTORIC_BRIDGE_PILL) — only
+  // shown when an actual Historic Bridge or a confirmed bridge-duplicate County
+  // Survey record is actually present, same as any other pill.
+  let historicBridgeInView = false;
 
   globalTableData.forEach(d => {
     if (!hasBuffer && !bounds.contains([d.lat, d.lon])) return;
     catsInView.add(d.cat);
     if (d.inDist && d.type === 'survey') surveyDistrictInView = true;
+    if (d.bridgeTag || d.confirmedDupTag === 'bridges') historicBridgeInView = true;
   });
 
   Object.keys(liveLayers).forEach(key => {
@@ -2470,15 +2556,15 @@ updateAvailable() {
     });
   });
 
-  this.renderPills(catsInView);
+  this.renderPills(catsInView, historicBridgeInView);
   this.updateDistrictSwitch(surveyDistrictInView);
 },
 
-renderPills(catsInView) {
+renderPills(catsInView, historicBridgeInView) {
   const container = document.getElementById('filter-pills');
   const cats = Object.keys(CAT_LABELS).filter(cat => catsInView.has(cat));
 
-  if (cats.length === 0) { container.innerHTML = `<span class="legend-empty">No features in current map view.</span>`; return; }
+  if (cats.length === 0 && !historicBridgeInView) { container.innerHTML = `<span class="legend-empty">No features in current map view.</span>`; return; }
 
   let html = `<div class="filter-pill pill-quick" style="--pill-color:#6c757d" onclick="Filters.setAll(true)">All</div>`
            + `<div class="filter-pill pill-quick" style="--pill-color:#6c757d" onclick="Filters.setAll(false)">None</div>`;
@@ -2488,6 +2574,11 @@ renderPills(catsInView) {
     const active = hiddenCats.has(cat) ? '' : 'active';
     return `<div class="filter-pill ${active}" data-val="${cat}" style="--pill-color:${color}" onclick="Filters.toggle('${cat}')">${CAT_LABELS[cat]}</div>`;
   }).join('');
+
+  if (historicBridgeInView) {
+    const active = hiddenCats.has(HISTORIC_BRIDGE_PILL.key) ? '' : 'active';
+    html += `<div class="filter-pill ${active}" data-val="${HISTORIC_BRIDGE_PILL.key}" style="--pill-color:${HISTORIC_BRIDGE_PILL.color}" onclick="Filters.toggle('${HISTORIC_BRIDGE_PILL.key}')">${HISTORIC_BRIDGE_PILL.label}</div>`;
+  }
 
   container.innerHTML = html;
 },
@@ -2528,8 +2619,16 @@ const ManagedLandNotice = {
     const el = document.getElementById('managed-land-notice');
     if (!globalManagedLands.length) { el.style.display = 'none'; el.innerHTML = ''; return; }
 
-    const units = globalManagedLands.map(u => Utility.formatInfoRows([
-      ['Unit Name', u.unitName], ['Subunit', u.subunit], ['Manager', u.manager], ['Owner', u.owner]
+    // Multiple subunits of the same unit (same unitName, different subunit) show as
+    // one consolidated card — only a genuinely different unitName gets its own card.
+    const byUnit = new Map();
+    globalManagedLands.forEach(u => {
+      if (!byUnit.has(u.unitName)) byUnit.set(u.unitName, { unitName: u.unitName, manager: u.manager, owner: u.owner, subunits: new Set() });
+      if (u.subunit) byUnit.get(u.unitName).subunits.add(u.subunit);
+    });
+
+    const units = Array.from(byUnit.values()).map(u => Utility.formatInfoRows([
+      ['Unit Name', u.unitName], ['Subunit', Array.from(u.subunits).join(', ')], ['Manager', u.manager], ['Owner', u.owner]
     ])).join('');
 
     el.innerHTML = `<div class="managed-land-notice-title">⚠️ This project area overlaps DNR Managed Land</div>${units}`;
