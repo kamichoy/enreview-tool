@@ -1126,10 +1126,33 @@ const Search = {
       return true;
     }
 
+    // NR- IDs can belong to either a Site (point) or a District (polygon) — try
+    // both layers rather than assuming Site, so a District's exact SHAARD ID
+    // doesn't get reported as "not found".
+    if (/^NR-/i.test(q)) {
+      let feature = await this.lookupByField(LAYER_DEFS.nrSites.url, 'shaard_id', q.toUpperCase());
+      if (feature) {
+        const latlng = [feature.geometry.coordinates[1], feature.geometry.coordinates[0]];
+        const name = feature.properties.historicname || feature.properties.HISTORICNAME || '';
+        Buffer.setSearchPin(latlng, `<div style="font-size:13px;"><strong>${Utility.escapeHtml(q.toUpperCase())}</strong> (NR Site)${name ? `<br>${Utility.escapeHtml(name)}` : ''}</div>`);
+        return true;
+      }
+
+      feature = await this.lookupByField(LAYER_DEFS.nrDistricts.url, 'shaard_id', q.toUpperCase());
+      if (feature) {
+        const pt = turf.pointOnFeature(feature).geometry.coordinates;
+        const name = Utility.getDistrictName(feature.properties);
+        Buffer.setSearchPin([pt[1], pt[0]], `<div style="font-size:13px;"><strong>${Utility.escapeHtml(q.toUpperCase())}</strong> (NR District)${name ? `<br>${Utility.escapeHtml(name)}` : ''}</div>`);
+        return true;
+      }
+
+      alert(`No NR Site or NR District found for "${q}".`);
+      return true;
+    }
+
     let layerUrl = null, label = '';
     if (/^HB-/i.test(q)) { layerUrl = LAYER_DEFS.bridges.url; label = 'Historic Bridge'; }
     else if (/^CR-/i.test(q)) { layerUrl = LAYER_DEFS.cemeteries.url; label = 'Cemetery'; }
-    else if (/^NR-/i.test(q)) { layerUrl = LAYER_DEFS.nrSites.url; label = 'NR Site'; }
     else if (/^\d{3}-\d{3}-\d+$/.test(q)) { layerUrl = LAYER_DEFS.survey.url; label = 'County Survey Site'; }
     else return false; // not ID-shaped — fall through to address geocoding
 
