@@ -1102,22 +1102,12 @@ const Search = {
     if (/^NBI:/i.test(q)) {
       const nbi = q.replace(/^NBI:/i, '').trim();
       let feature = await this.lookupByField(LAYER_DEFS.selectBridges.url, 'nbi_number', nbi);
-      let bridgeLabel = 'Select Bridge';
-      if (!feature) {
-        feature = await this.lookupByField(LAYER_DEFS.nonSelectBridges.url, 'nbi_number', nbi);
-        bridgeLabel = 'Non-Select Bridge';
-      }
+      if (!feature) feature = await this.lookupByField(LAYER_DEFS.nonSelectBridges.url, 'nbi_number', nbi);
       if (!feature) { alert(`No bridge found for NBI "${nbi}".`); return true; }
 
       const latlng = [feature.geometry.coordinates[1], feature.geometry.coordinates[0]];
-      const info = {
-        countyBridgeNumber: feature.properties.county_bridge_number || '',
-        hbOrIhssi: feature.properties.hb__or_ihssi__when_no_entry_in_ || '',
-        indotStateBridgeNumber: feature.properties.indot_state_bridge_number || '',
-        latitude: feature.properties.latitude, longitude: feature.properties.longitude,
-        nbiNumber: feature.properties.nbi_number || ''
-      };
-      Buffer.setSearchPin(latlng, `<div style="font-size:13px;"><strong>NBI ${Utility.escapeHtml(nbi)}</strong> (${bridgeLabel})</div>${Utility.formatBridgeInfo(info)}`);
+      const key = feature.properties.nbi_number || feature.properties.county_bridge_number || feature.properties.indot_state_bridge_number;
+      await this.showResult(latlng, key);
       return true;
     }
 
@@ -1133,16 +1123,14 @@ const Search = {
       let feature = await this.lookupByField(LAYER_DEFS.nrSites.url, 'shaard_id', q.toUpperCase());
       if (feature) {
         const latlng = [feature.geometry.coordinates[1], feature.geometry.coordinates[0]];
-        const name = feature.properties.historicname || feature.properties.HISTORICNAME || '';
-        Buffer.setSearchPin(latlng, `<div style="font-size:13px;"><strong>${Utility.escapeHtml(q.toUpperCase())}</strong> (NR Site)${name ? `<br>${Utility.escapeHtml(name)}` : ''}</div>`);
+        await this.showResult(latlng, q.toUpperCase());
         return true;
       }
 
       feature = await this.lookupByField(LAYER_DEFS.nrDistricts.url, 'shaard_id', q.toUpperCase());
       if (feature) {
         const pt = turf.pointOnFeature(feature).geometry.coordinates;
-        const name = Utility.getDistrictName(feature.properties);
-        Buffer.setSearchPin([pt[1], pt[0]], `<div style="font-size:13px;"><strong>${Utility.escapeHtml(q.toUpperCase())}</strong> (NR District)${name ? `<br>${Utility.escapeHtml(name)}` : ''}</div>`);
+        await this.showResult([pt[1], pt[0]], q.toUpperCase());
         return true;
       }
 
@@ -1160,9 +1148,35 @@ const Search = {
     if (!feature) { alert(`No ${label} found for "${q}".`); return true; }
 
     const latlng = [feature.geometry.coordinates[1], feature.geometry.coordinates[0]];
-    const name = feature.properties.historicname || feature.properties.HISTORICNAME || '';
-    Buffer.setSearchPin(latlng, `<div style="font-size:13px;"><strong>${Utility.escapeHtml(q.toUpperCase())}</strong> (${label})${name ? `<br>${Utility.escapeHtml(name)}` : ''}</div>`);
+    await this.showResult(latlng, q.toUpperCase());
     return true;
+  },
+
+  // Jumps the map to a found record's location and runs a full "Capture Map
+  // Extent" analysis there (same as the button), so the record shows up as a
+  // real dashboard card with its normal marker/boundary styling — instead of a
+  // generic pin+popup that carries no card, no filtering, no duplicate-checking.
+  async showResult(latlng, shaard) {
+    // Clear any stale pending pin from an earlier address search — the ID lookup
+    // just ran its own authoritative analysis, so there's nothing left to "confirm".
+    searchPinLayer.clearLayers();
+    searchPinLatLng = null;
+    document.getElementById('use-search-pin-btn').disabled = true;
+
+    map.setView(latlng, 16);
+    await Buffer.captureExtent();
+    Markers.select(shaard);
+    const row = rowRegistry[shaard];
+    if (row) row.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    const feature = markerRegistry[shaard] || boundaryRegistry[shaard];
+    if (feature && feature.openPopup) feature.openPopup();
+
+    // Also park the record's own coordinate as the pending search pin (no visual
+    // marker — the record already has its own icon/boundary drawn) so "Use Search
+    // Result" is enabled: the user can still re-run a proper radius buffer centered
+    // exactly on this record, on top of the extent capture that just ran.
+    searchPinLatLng = latlng;
+    document.getElementById('use-search-pin-btn').disabled = false;
   },
 
   // DES numbers exist on all four INDOT CRO Survey layers; a project can have several
@@ -1181,6 +1195,14 @@ const Search = {
       // pointOnFeature (not a bbox center) — large/concave polygons can have a bbox
       // center that falls well outside the actual shape.
       const pt = turf.pointOnFeature(feature).geometry.coordinates;
+      // nrEligible/generalPolygon are part of the buffer-analysis pipeline (Buffer.fetch's
+      // pointKeys) and get a real dashboard card; croProjectArea/ape are map-reference-only
+      // layers with no dashboard-card representation anywhere in this app, so those two
+      // still fall back to a plain pin+popup.
+      if (l.key === 'nrEligible' || l.key === 'generalPolygon') {
+        await this.showResult([pt[1], pt[0]], `${l.key}-${feature.properties.OBJECTID}`);
+        return;
+      }
       const name = feature.properties.NAME || feature.properties.APE_ID || '';
       Buffer.setSearchPin([pt[1], pt[0]], `<div style="font-size:13px;"><strong>${l.label}</strong>${name ? `<br>${Utility.escapeHtml(name)}` : ''}</div>`);
       return;
@@ -1220,7 +1242,7 @@ const Buffer = {
   // Uses the current map view itself as the area of interest — no radius, no
   // sketch, just whatever's on screen right now. A fourth way to set the buffer
   // alongside search/pin/polygon, for "I've panned to the area I care about."
-  captureExtent() {
+  async captureExtent() {
     if (!map) return;
     if (isBufferPinMode) this.togglePinMode();
     if (isPolygonMode) this.cancelPolygonMode();
@@ -1235,7 +1257,7 @@ const Buffer = {
     currentBufferCenter = null;
     currentBufferGeometry = turf.polygon([ring]);
     document.getElementById('buffer-status').innerText = 'Map view captured.';
-    this.fetch();
+    await this.fetch();
   },
 
   togglePinMode() {
