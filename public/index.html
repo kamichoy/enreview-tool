@@ -171,6 +171,7 @@
 
   /* Add Data (manual address / listed-date entry) */
   .add-data-row { margin-top: 6px; }
+  .status-override-row { margin-top: 6px; display: flex; gap: 12px; }
   .add-data-link { background: none; border: none; padding: 0; color: var(--primary); font-size: 0.78em; font-weight: 600; cursor: pointer; text-decoration: underline; }
   .add-data-value { font-size: 0.8em; color: var(--text); background: #f8f9fa; border: 1px dashed var(--border); border-radius: 5px; padding: 4px 7px; margin-top: 4px; display: flex; justify-content: space-between; gap: 6px; align-items: center; }
   .add-data-value .edit-link { color: var(--primary); cursor: pointer; font-size: 0.9em; text-decoration: underline; flex: 0 0 auto; }
@@ -241,6 +242,7 @@
   body.hide-contributing .cat-contributing { display: none !important; }
   body.hide-non-contributing .cat-non-contributing { display: none !important; }
   body.hide-listed .cat-listed { display: none !important; }
+  body.hide-eligible .cat-eligible { display: none !important; }
   body.hide-demolished .cat-demolished { display: none !important; }
   body.hide-other .cat-other { display: none !important; }
   body.hide-cemeteries .cat-cemeteries, body.hide-cemeteries .dup-tag-cemeteries { display: none !important; }
@@ -428,6 +430,7 @@ const CUSTOM_COLORS = {
   "outstanding":      "#f23214",
   "non-contributing": "#0db0f1",
   "listed":           "#fcae12",
+  "eligible":         "#17a2b8",
   "demolished":       "#383838",
   "other":            "#f7e802",
   "cemeteries":       "#1434c4",
@@ -439,10 +442,22 @@ const CUSTOM_COLORS = {
 
 const CAT_LABELS = {
   outstanding: "Outstanding", notable: "Notable", contributing: "Contributing",
-  "non-contributing": "Non-Contributing", listed: "Listed (NR)", demolished: "Demolished", other: "Other",
+  "non-contributing": "Non-Contributing", listed: "Listed (NR)", eligible: "Eligible",
+  demolished: "Demolished", other: "Other",
   cemeteries: "Cemeteries", selectBridge: "Select Bridges", nonSelectBridge: "Non-Select Bridges",
   nrhpEligible: "Determined NRHP Eligible", nrhpNotEligible: "Determined Not NRHP Eligible"
 };
+
+// Categories a reviewer can assign by hand when the source RATING/STATUS field
+// doesn't reflect what they found — a site the survey still rates as Notable but
+// that has since been torn down, or one an internal file shows was determined
+// NRHP-eligible. Both are existing/first-class cats, so an override just moves the
+// record into that bucket: colors, filter pills, sort weight and export grouping
+// all follow with no special-casing. See StatusOverride.
+const STATUS_OVERRIDE_OPTIONS = [
+  { key: 'eligible',   label: 'Eligible',   short: '✅ Eligible' },
+  { key: 'demolished', label: 'Demolished', short: '🏚 Demolished' }
+];
 
 // DNR Managed Land isn't a rating category — it's a site condition shown as a fixed
 // banner, not a filterable/reviewable result — so it deliberately has no CAT_LABELS/
@@ -547,6 +562,8 @@ let manualData = {};                      // shaard -> { name?, address?, listed
 let addDataOpenFor = null;                // shaard of the card whose Add Data form is currently expanded
 let duplicateOverrides = {};              // sorted "shaardA|shaardB" -> { a, b, status } — user-entered, survives re-buffer + reload
 let dupLinkOpenFor = null;                // shaard of the card whose manual-link form is currently expanded
+let statusOverrides = {};                 // shaard -> 'eligible' | 'demolished' — reviewer's own category call, survives re-buffer + reload
+let mergeOverrides = {};                  // "shaardA|shaardB|…" -> 'split' — merge groups taken apart by hand, survives re-buffer + reload
 let selectedShaard = null;                // shaard of the marker/card currently showing the persistent selection ring
 let searchSuggestTimer = null;             // debounce handle for the address-autocomplete dropdown
 let searchSuggestions = [];                // Nominatim results currently shown in the suggestions dropdown
@@ -560,6 +577,8 @@ window.onload = function () { initApp(); };
 function initApp() {
   manualData = ManualData.load();
   duplicateOverrides = DuplicateOverrides.load();
+  statusOverrides = StatusOverride.load();
+  mergeOverrides = MergeOverrides.load();
   Layers.initMap();
   Layers.initLiveLayers();
   LiveLayers.render();
@@ -589,6 +608,54 @@ const ManualData = {
       if (m.name) d.name = m.name;
       if (m.address) d.address = m.address;
       if (m.listedDate) d.listedDate = m.listedDate;
+    });
+  }
+};
+
+// =====================================================================
+// MERGE OVERRIDES — a reviewer taking apart a group MergeEngine put together
+// automatically. Keyed by the group's sorted member IDs, so a group that gains
+// or loses a member on the next buffer is a new group and gets judged fresh.
+// =====================================================================
+const MergeOverrides = {
+  load() {
+    try { return JSON.parse(localStorage.getItem('mergeOverrides') || '{}'); }
+    catch (e) { return {}; }
+  },
+  save() {
+    localStorage.setItem('mergeOverrides', JSON.stringify(mergeOverrides));
+  },
+  split(key) { mergeOverrides[key] = 'split'; this.save(); },
+  rejoin(key) { delete mergeOverrides[key]; this.save(); }
+};
+
+// =====================================================================
+// STATUS OVERRIDE — a reviewer's own call on a record's category, for what
+// the source RATING/STATUS field can't tell them: it's been demolished since
+// the survey, or an internal file shows it was determined NRHP-eligible.
+// Replaces d.cat outright (see STATUS_OVERRIDE_OPTIONS), so the record sorts,
+// colors, filters and exports as that category everywhere. Same shaard-keyed
+// localStorage shape as ManualData, so a re-buffer doesn't lose the call.
+// =====================================================================
+const StatusOverride = {
+  load() {
+    try { return JSON.parse(localStorage.getItem('statusOverrides') || '{}'); }
+    catch (e) { return {}; }
+  },
+  save() {
+    localStorage.setItem('statusOverrides', JSON.stringify(statusOverrides));
+  },
+  set(shaard, status) { statusOverrides[shaard] = status; this.save(); },
+  clear(shaard) { delete statusOverrides[shaard]; this.save(); },
+
+  apply(tableData) {
+    tableData.forEach(d => {
+      const status = statusOverrides[d.shaard];
+      if (!status || !STATUS_OVERRIDE_OPTIONS.some(o => o.key === status)) return;
+      if (d.baseCat === undefined) d.baseCat = d.cat;  // what to restore on Undo
+      d.statusOverride = status;
+      d.cat = status;
+      d.weight = Utility.getRatingWeight(status);
     });
   }
 };
@@ -661,7 +728,7 @@ const Utility = {
     return 'other';
   },
   getRatingWeight(cat) {
-    const order = { outstanding: 1, listed: 1.5, notable: 2, contributing: 3, "non-contributing": 4, demolished: 5, other: 99 };
+    const order = { outstanding: 1, eligible: 1.2, listed: 1.5, notable: 2, contributing: 3, "non-contributing": 4, demolished: 5, other: 99 };
     return order[cat] || 99;
   },
   getDistrictName(props) {
@@ -708,6 +775,17 @@ const Utility = {
     if (/^\d{3}-\d{3}-\d+$/.test(id)) id = '#' + id;
     return id;
   },
+  // When a confirmed duplicate pair collapses into a single exported record (see
+  // Export.candidates), both records' IDs ride on that one line — the SHAARD-style
+  // ID (NR-/CR-/HB-) first, then the county survey number, matching how the letter
+  // cites a resource that's carried in two layers.
+  getExportIds(d) {
+    const ids = [this.getExportId(d), ...(d.mergeCiteIds || [])].filter(Boolean);
+    return ids
+      .filter((id, i) => ids.indexOf(id) === i)
+      .sort((a, b) => (/^(NR|CR|HB)-/i.test(a) ? 0 : 1) - (/^(NR|CR|HB)-/i.test(b) ? 0 : 1))
+      .join(', ');
+  },
   // NR sites/districts cite their listing date; everything else cites its address —
   // matches the two letter-line formats the reviewer copies into the official letter.
   // A field left blank is dropped from the line entirely rather than showing a
@@ -720,17 +798,22 @@ const Utility = {
     // Looks up the other record so its ID is formatted the same way getExportId
     // would show it (e.g. a bare IHSSI number gets its "#" prefix), not just the
     // raw internal key.
-    const dupOther = (d.dupOf && d.dupStatus === 'confirmed') ? globalTableData.find(x => x.shaard === d.dupOf) : null;
+    // …unless the two were merged into this single line instead (MergeEngine): the
+    // other record isn't in the export at all then, and its ID — when the rules say
+    // to cite it — is already on this line via getExportIds.
+    const absorbed = d.mergeAbsorbed || [];
+    const dupOther = (d.dupOf && d.dupStatus === 'confirmed' && !absorbed.includes(d.dupOf))
+      ? globalTableData.find(x => x.shaard === d.dupOf) : null;
     const dupNote = dupOther ? ` (confirmed duplicate of ${this.getExportId(dupOther) || dupOther.shaard})` : '';
     // Eligibility determinations cite whatever IHSSI number the INDOT survey has
     // on file, if any — unlike other rows, a missing ID here isn't an oversight
     // to flag with a "[ID]" placeholder, so it's just dropped from the line.
     if (d.cat === 'nrhpEligible') {
       const address = (d.address || '').trim();
-      const id = this.getExportId(d);
+      const id = this.getExportIds(d);
       return [name, address, id].filter(Boolean).join(', ') + dupNote;
     }
-    const id = this.getExportId(d) || '[ID]';
+    const id = this.getExportIds(d) || '[ID]';
     if (d.cat === 'listed') {
       const date = (d.listedDate || '').trim();
       return (date ? `${name}, ${id}, listed on ${date}` : `${name}, ${id}`) + dupNote;
@@ -753,6 +836,21 @@ const Utility = {
   // marking a record as a bridge, so DuplicateEngine goes off the name text instead.
   looksLikeBridgeName(name) {
     return /\b(bridge|br\.?|culvert)\b/i.test(name || '');
+  },
+  // Stricter than namesShareToken, which only needs ONE word in common and is just a
+  // hint on a pair a human still has to confirm. This one gates an automatic merge
+  // with no confirmation step (see MergeEngine), so it wants the two to actually be
+  // the same name: identical once normalized, or one a subset of the other with at
+  // least two real words in common ("Pine Bluff Covered Bridge" / "Pine Bluff Bridge").
+  namesMatchForMerge(a, b) {
+    const noise = new Set(['the', 'of', 'a', 'and']);
+    const tokens = s => String(s || '').toLowerCase().replace(/[^a-z0-9\s]/g, ' ').split(/\s+/).filter(w => w && !noise.has(w));
+    const ta = tokens(a), tb = tokens(b);
+    if (!ta.length || !tb.length) return false;
+    if (ta.join(' ') === tb.join(' ')) return true;
+    const sa = new Set(ta), sb = new Set(tb);
+    const shared = [...sa].filter(w => sb.has(w));
+    return shared.length >= 2 && shared.length === Math.min(sa.size, sb.size);
   },
   // Lightweight, dependency-free name-similarity signal for DuplicateEngine — not a
   // hard match gate, just a confidence booster surfaced in the duplicate tag's tooltip.
@@ -1101,13 +1199,15 @@ const Search = {
 
     if (/^NBI:/i.test(q)) {
       const nbi = q.replace(/^NBI:/i, '').trim();
+      let layerKey = 'selectBridges';
       let feature = await this.lookupByField(LAYER_DEFS.selectBridges.url, 'nbi_number', nbi);
-      if (!feature) feature = await this.lookupByField(LAYER_DEFS.nonSelectBridges.url, 'nbi_number', nbi);
+      if (!feature) {
+        layerKey = 'nonSelectBridges';
+        feature = await this.lookupByField(LAYER_DEFS.nonSelectBridges.url, 'nbi_number', nbi);
+      }
       if (!feature) { alert(`No bridge found for NBI "${nbi}".`); return true; }
 
-      const latlng = [feature.geometry.coordinates[1], feature.geometry.coordinates[0]];
-      const key = feature.properties.nbi_number || feature.properties.county_bridge_number || feature.properties.indot_state_bridge_number;
-      await this.showResult(latlng, key);
+      this.showResult(feature, layerKey);
       return true;
     }
 
@@ -1121,62 +1221,69 @@ const Search = {
     // doesn't get reported as "not found".
     if (/^NR-/i.test(q)) {
       let feature = await this.lookupByField(LAYER_DEFS.nrSites.url, 'shaard_id', q.toUpperCase());
-      if (feature) {
-        const latlng = [feature.geometry.coordinates[1], feature.geometry.coordinates[0]];
-        await this.showResult(latlng, q.toUpperCase());
-        return true;
-      }
+      if (feature) { this.showResult(feature, 'nrSites'); return true; }
 
       feature = await this.lookupByField(LAYER_DEFS.nrDistricts.url, 'shaard_id', q.toUpperCase());
-      if (feature) {
-        const pt = turf.pointOnFeature(feature).geometry.coordinates;
-        await this.showResult([pt[1], pt[0]], q.toUpperCase());
-        return true;
-      }
+      if (feature) { this.showResult(feature, 'nrDistricts'); return true; }
 
       alert(`No NR Site or NR District found for "${q}".`);
       return true;
     }
 
-    let layerUrl = null, label = '';
-    if (/^HB-/i.test(q)) { layerUrl = LAYER_DEFS.bridges.url; label = 'Historic Bridge'; }
-    else if (/^CR-/i.test(q)) { layerUrl = LAYER_DEFS.cemeteries.url; label = 'Cemetery'; }
-    else if (/^\d{3}-\d{3}-\d+$/.test(q)) { layerUrl = LAYER_DEFS.survey.url; label = 'County Survey Site'; }
+    let layerKey = null, label = '';
+    if (/^HB-/i.test(q)) { layerKey = 'bridges'; label = 'Historic Bridge'; }
+    else if (/^CR-/i.test(q)) { layerKey = 'cemeteries'; label = 'Cemetery'; }
+    else if (/^\d{3}-\d{3}-\d+$/.test(q)) { layerKey = 'survey'; label = 'County Survey Site'; }
     else return false; // not ID-shaped — fall through to address geocoding
 
-    const feature = await this.lookupByField(layerUrl, 'shaard_id', q.toUpperCase());
+    const feature = await this.lookupByField(LAYER_DEFS[layerKey].url, 'shaard_id', q.toUpperCase());
     if (!feature) { alert(`No ${label} found for "${q}".`); return true; }
 
-    const latlng = [feature.geometry.coordinates[1], feature.geometry.coordinates[0]];
-    await this.showResult(latlng, q.toUpperCase());
+    this.showResult(feature, layerKey);
     return true;
   },
 
-  // Jumps the map to a found record's location and runs a full "Capture Map
-  // Extent" analysis there (same as the button), so the record shows up as a
-  // real dashboard card with its normal marker/boundary styling — instead of a
-  // generic pin+popup that carries no card, no filtering, no duplicate-checking.
-  async showResult(latlng, shaard) {
-    // Clear any stale pending pin from an earlier address search — the ID lookup
-    // just ran its own authoritative analysis, so there's nothing left to "confirm".
-    searchPinLayer.clearLayers();
-    searchPinLatLng = null;
-    document.getElementById('use-search-pin-btn').disabled = true;
+  // Shows ONLY the record that was looked up: the ID query already returned the
+  // feature, so this costs no further requests — no querying ten layers across the
+  // map view, which in a dense downtown is slow and buries the one record the
+  // reviewer asked for. Its coordinate is parked as the pending search pin, so
+  // "Use Search Result" (radius buffer) or "Capture Map Extent" is one click away
+  // when they do want everything around it.
+  showResult(feature, layerKey) {
+    const row = Buffer.buildRow(feature, layerKey);
+    if (!row) { alert('That record has no usable ID or location.'); return; }
 
-    map.setView(latlng, 16);
-    await Buffer.captureExtent();
-    Markers.select(shaard);
-    const row = rowRegistry[shaard];
-    if (row) row.scrollIntoView({ behavior: 'smooth', block: 'center' });
-    const feature = markerRegistry[shaard] || boundaryRegistry[shaard];
-    if (feature && feature.openPopup) feature.openPopup();
+    Buffer.clearResults();
+    const latlng = [row.lat, row.lon];
+    map.setView(latlng, 17);
 
-    // Also park the record's own coordinate as the pending search pin (no visual
-    // marker — the record already has its own icon/boundary drawn) so "Use Search
-    // Result" is enabled: the user can still re-run a proper radius buffer centered
-    // exactly on this record, on top of the extent capture that just ran.
+    globalTableData = [row];
+    if (layerKey === 'nrDistricts') Buffer.drawDistrictBoundary(feature, row);
+    if (row.geometry) Buffer.drawIndotBoundary(row);
+
+    DuplicateEngine.check(globalTableData);
+    DuplicateOverrides.apply(globalTableData);
+    ManualData.apply(globalTableData);
+    StatusOverride.apply(globalTableData);
+    MergeEngine.check(globalTableData);
+
+    Table.render();
+    document.querySelector('.results-list').scrollTop = 0;
+    Buffer.updateSummary(false);
+    // updateSummary reads the buffer state, and there is no buffer here — fill in
+    // what this view actually is instead of leaving both fields blank.
+    document.getElementById('summary-center').innerText = `${row.lat.toFixed(4)}, ${row.lon.toFixed(4)}`;
+    document.getElementById('summary-results').innerText = '1';
+    Legend.update();
+
+    Markers.select(row.shaard);
+    const marker = markerRegistry[row.shaard] || boundaryRegistry[row.shaard];
+    if (marker && marker.openPopup) marker.openPopup();
+
     searchPinLatLng = latlng;
     document.getElementById('use-search-pin-btn').disabled = false;
+    document.getElementById('buffer-status').innerText =
+      'Showing one searched record. Use Search Result or Capture Map Extent to see what else is nearby.';
   },
 
   // DES numbers exist on all four INDOT CRO Survey layers; a project can have several
@@ -1192,17 +1299,17 @@ const Search = {
     for (const l of layers) {
       const feature = await this.lookupByField(LAYER_DEFS[l.key].url, 'DES_NO', desNo);
       if (!feature) continue;
-      // pointOnFeature (not a bbox center) — large/concave polygons can have a bbox
-      // center that falls well outside the actual shape.
-      const pt = turf.pointOnFeature(feature).geometry.coordinates;
       // nrEligible/generalPolygon are part of the buffer-analysis pipeline (Buffer.fetch's
       // pointKeys) and get a real dashboard card; croProjectArea/ape are map-reference-only
       // layers with no dashboard-card representation anywhere in this app, so those two
       // still fall back to a plain pin+popup.
       if (l.key === 'nrEligible' || l.key === 'generalPolygon') {
-        await this.showResult([pt[1], pt[0]], `${l.key}-${feature.properties.OBJECTID}`);
+        this.showResult(feature, l.key);
         return;
       }
+      // pointOnFeature (not a bbox center) — large/concave polygons can have a bbox
+      // center that falls well outside the actual shape.
+      const pt = turf.pointOnFeature(feature).geometry.coordinates;
       const name = feature.properties.NAME || feature.properties.APE_ID || '';
       Buffer.setSearchPin([pt[1], pt[0]], `<div style="font-size:13px;"><strong>${l.label}</strong>${name ? `<br>${Utility.escapeHtml(name)}` : ''}</div>`);
       return;
@@ -1451,106 +1558,104 @@ const Buffer = {
 
     const tableData = [];
     allFeatures.forEach(f => {
-      const props = f.properties;
-      const layerKey = props._layerKey;
-
-      // INDOT eligibility-determination boundaries — polygons, keyed by OBJECTID. The
-      // marker sits at a point guaranteed to be ON the shape (a bbox center can land
-      // well outside a large/concave polygon); the real outline is drawn separately below.
-      if (layerKey === 'nrEligible' || layerKey === 'generalPolygon') {
-        const key = `${layerKey}-${props.OBJECTID}`;
-        if (tableData.some(t => t.shaard === key)) return;
-
-        const pt = turf.pointOnFeature(f).geometry.coordinates;
-        tableData.push({
-          shaard: key, name: props.NAME || '', rating: "",
-          cat: layerKey === 'nrEligible' ? 'nrhpEligible' : 'nrhpNotEligible',
-          type: layerKey,
-          lat: pt[1], lon: pt[0],
-          weight: 99,
-          inDist: "",
-          reviewed: false,
-          url: null,
-          address: props.ADDRESS || '',
-          ihssi: props.IHSSI_NO || '',
-          geometry: f.geometry,
-          indotFields: Markers.getIndotFieldRows(layerKey, props)
-        });
-        return;
-      }
-
-      // Select/Non-Select Bridges carry no SHAARD_ID and no HISTORICNAME — they're
-      // keyed and displayed off their own ID fields instead.
-      if (layerKey === 'selectBridges' || layerKey === 'nonSelectBridges') {
-        const key = props.nbi_number || props.county_bridge_number || props.indot_state_bridge_number
-                  || `${layerKey}-${f.geometry.coordinates[1]},${f.geometry.coordinates[0]}`;
-        if (tableData.some(t => t.shaard === key)) return;
-
-        const parsed = Utility.parseBridgeId(props.hb__or_ihssi__when_no_entry_in_);
-        tableData.push({
-          shaard: key, name: "", rating: "", cat: layerKey === 'selectBridges' ? 'selectBridge' : 'nonSelectBridge',
-          type: layerKey,
-          lat: f.geometry.coordinates[1], lon: f.geometry.coordinates[0],
-          weight: 99,
-          inDist: "",
-          reviewed: false,
-          url: Utility.getBridgeReportUrl(parsed),
-          address: "", listedDate: "",
-          bridgeInfo: {
-            countyBridgeNumber: props.county_bridge_number || '',
-            hbOrIhssi: props.hb__or_ihssi__when_no_entry_in_ || '',
-            indotStateBridgeNumber: props.indot_state_bridge_number || '',
-            latitude: props.latitude,
-            longitude: props.longitude,
-            nbiNumber: props.nbi_number || ''
-          }
-        });
-        return;
-      }
-
-      const shaard = props.SHAARD_ID || props.shaard_id || props.Site_Number || props.SITE_NUMBER;
-      if (!shaard) return;
-      if (tableData.some(t => t.shaard === shaard)) return;
-
-      const name = props.HISTORICNAME || props.Historic_Name || props.historicname || props.Name || props.NAME || "Unknown";
-      // The Cemeteries layer carries no RATING field at all (see Utility.isCemetery) —
-      // extractRatingCategory would otherwise dump every one of these into "other"
-      // alongside genuinely uncategorized County Survey sites. Most County Survey
-      // points that land in "other" turn out to be the same kind of gap — no RATING
-      // field on file because the site is a cemetery — so catch those by name too.
-      const rawCat = Utility.extractRatingCategory(shaard, props);
-      const cat = layerKey === 'cemeteries' ? 'cemeteries'
-        : (layerKey === 'survey' && rawCat === 'other' && Utility.looksLikeCemeteryName(name)) ? 'cemeteries'
-        : rawCat;
-      const rating = props.RATING || props.Rating || props.rating || props.STATUS || "Other";
-
-      tableData.push({
-        shaard, name, rating, cat,
-        type: layerKey,
-        // Additive badge, independent of cat — Historic Bridges still show their real
-        // NR rating (cat is untouched), but also get a "Historic Bridge" chip so
-        // they're visually identifiable as bridges the same way Select/Non-Select
-        // Bridges already are via their own dedicated cat.
-        bridgeTag: layerKey === 'bridges',
-        lat: f.geometry.coordinates[1], lon: f.geometry.coordinates[0],
-        weight: Utility.getRatingWeight(cat),
-        inDist: "",
-        reviewed: false,
-        url: Utility.getShaardUrl(shaard),
-        address: "", listedDate: ""
-      });
+      const row = this.buildRow(f, f.properties._layerKey);
+      if (row && !tableData.some(t => t.shaard === row.shaard)) tableData.push(row);
     });
 
     // NR Historic Districts get their own cards too — same "listed on [date]" letter
     // format as individual NR Sites, since a district has its own SHAARD NR-#### number
     // and its own National Register listing date.
     districtFeatures.forEach(f => {
-      const shaard = f.properties.shaard_id || f.properties.SHAARD_ID;
-      if (!shaard || tableData.some(t => t.shaard === shaard)) return;
+      const row = this.buildRow(f, 'nrDistricts');
+      if (!row || tableData.some(t => t.shaard === row.shaard)) return;
+      tableData.push(row);
+      this.drawDistrictBoundary(f, row);
+    });
+
+    DuplicateEngine.check(tableData);
+    DuplicateOverrides.apply(tableData);
+
+    ManualData.apply(tableData);
+    // After ManualData so an override wins over whatever cat the source rating
+    // produced, and before Table.render() reads cat for colors/pills/export.
+    StatusOverride.apply(tableData);
+    // Last: it reads the names ManualData may have filled in, and the export IDs
+    // that depend on them.
+    MergeEngine.check(tableData);
+    globalTableData = tableData;
+
+    indotResultLayer.clearLayers();
+    tableData.filter(d => d.geometry).forEach(d => this.drawIndotBoundary(d));
+
+    DistrictEngine.check();
+    Table.render();
+    document.querySelector('.results-list').scrollTop = 0;
+    this.updateSummary(false);
+    Legend.update();
+  },
+
+  // One GIS feature -> one dashboard row. Shared by the buffer query and by an exact
+  // ID search (Search.showResult), so a searched record renders identically to the
+  // same record found by a buffer — same card, marker, category and export handling.
+  // Returns null for a feature with nothing usable to key a row by.
+  buildRow(f, layerKey) {
+    const props = f.properties;
+
+    // INDOT eligibility-determination boundaries — polygons, keyed by OBJECTID. The
+    // marker sits at a point guaranteed to be ON the shape (a bbox center can land
+    // well outside a large/concave polygon); the real outline is drawn separately.
+    if (layerKey === 'nrEligible' || layerKey === 'generalPolygon') {
       const pt = turf.pointOnFeature(f).geometry.coordinates;
-      const name = Utility.getDistrictName(f.properties);
-      tableData.push({
-        shaard, name, rating: "", cat: 'listed',
+      return {
+        shaard: `${layerKey}-${props.OBJECTID}`, name: props.NAME || '', rating: "",
+        cat: layerKey === 'nrEligible' ? 'nrhpEligible' : 'nrhpNotEligible',
+        type: layerKey,
+        lat: pt[1], lon: pt[0],
+        weight: 99,
+        inDist: "",
+        reviewed: false,
+        url: null,
+        address: props.ADDRESS || '',
+        ihssi: props.IHSSI_NO || '',
+        geometry: f.geometry,
+        indotFields: Markers.getIndotFieldRows(layerKey, props)
+      };
+    }
+
+    // Select/Non-Select Bridges carry no SHAARD_ID and no HISTORICNAME — they're
+    // keyed and displayed off their own ID fields instead.
+    if (layerKey === 'selectBridges' || layerKey === 'nonSelectBridges') {
+      const parsed = Utility.parseBridgeId(props.hb__or_ihssi__when_no_entry_in_);
+      return {
+        shaard: props.nbi_number || props.county_bridge_number || props.indot_state_bridge_number
+                || `${layerKey}-${f.geometry.coordinates[1]},${f.geometry.coordinates[0]}`,
+        name: "", rating: "", cat: layerKey === 'selectBridges' ? 'selectBridge' : 'nonSelectBridge',
+        type: layerKey,
+        lat: f.geometry.coordinates[1], lon: f.geometry.coordinates[0],
+        weight: 99,
+        inDist: "",
+        reviewed: false,
+        url: Utility.getBridgeReportUrl(parsed),
+        address: "", listedDate: "",
+        bridgeInfo: {
+          countyBridgeNumber: props.county_bridge_number || '',
+          hbOrIhssi: props.hb__or_ihssi__when_no_entry_in_ || '',
+          indotStateBridgeNumber: props.indot_state_bridge_number || '',
+          latitude: props.latitude,
+          longitude: props.longitude,
+          nbiNumber: props.nbi_number || ''
+        }
+      };
+    }
+
+    // NR Districts are polygons — the row's lat/lon is a point on the shape, and the
+    // boundary itself is drawn separately (drawDistrictBoundary).
+    if (layerKey === 'nrDistricts') {
+      const shaard = props.shaard_id || props.SHAARD_ID;
+      if (!shaard) return null;
+      const pt = turf.pointOnFeature(f).geometry.coordinates;
+      return {
+        shaard, name: Utility.getDistrictName(props), rating: "", cat: 'listed',
         type: 'nrDistricts',
         lat: pt[1], lon: pt[0],
         weight: Utility.getRatingWeight('listed'),
@@ -1558,51 +1663,70 @@ const Buffer = {
         reviewed: false,
         url: Utility.getShaardUrl(shaard),
         address: "", listedDate: ""
-      });
+      };
+    }
 
-      // No centroid marker for districts — a star there is indistinguishable from an
-      // individual NR site's star. The boundary itself is the interactive element
-      // instead: click to select + popup, same as a marker would, and hover/select
-      // (Markers.highlight/select) thickens the outline rather than ringing a dot.
-      const baseStyle = { color: '#333', fillColor: '#9af0e9', fillOpacity: 0.3, weight: 1.5 };
-      const boundary = L.geoJSON(f, { interactive: true, style: baseStyle })
-        .bindPopup(`<div style="font-size:13px;"><strong>${Utility.escapeHtml(shaard)}</strong><br>${Utility.escapeHtml(name)}<br><br><div class="check-btn-group"><button class="check-btn" style="padding:4px 8px; font-size:11px;" onclick="Utility.openShaardTab('${Utility.getShaardUrl(shaard)}')">SHAARD</button><button class="check-btn check-btn-sv" style="padding:4px 8px; font-size:11px;" onclick="Utility.openStreetView(${pt[1]}, ${pt[0]})">Street View</button></div></div>`)
-        .addTo(districtLayer);
-      boundary.on('click', () => {
-        Markers.select(shaard);
-        const row = rowRegistry[shaard];
-        if (row) row.scrollIntoView({ behavior: 'smooth', block: 'center' });
-      });
-      boundaryRegistry[shaard] = boundary;
-      boundaryBaseStyle[shaard] = baseStyle;
+    const shaard = props.SHAARD_ID || props.shaard_id || props.Site_Number || props.SITE_NUMBER;
+    if (!shaard) return null;
+
+    const name = props.HISTORICNAME || props.Historic_Name || props.historicname || props.Name || props.NAME || "Unknown";
+    // The Cemeteries layer carries no RATING field at all (see Utility.isCemetery) —
+    // extractRatingCategory would otherwise dump every one of these into "other"
+    // alongside genuinely uncategorized County Survey sites. Most County Survey
+    // points that land in "other" turn out to be the same kind of gap — no RATING
+    // field on file because the site is a cemetery — so catch those by name too.
+    const rawCat = Utility.extractRatingCategory(shaard, props);
+    const cat = layerKey === 'cemeteries' ? 'cemeteries'
+      : (layerKey === 'survey' && rawCat === 'other' && Utility.looksLikeCemeteryName(name)) ? 'cemeteries'
+      : rawCat;
+
+    return {
+      shaard, name, rating: props.RATING || props.Rating || props.rating || props.STATUS || "Other", cat,
+      type: layerKey,
+      // Additive badge, independent of cat — Historic Bridges still show their real
+      // NR rating (cat is untouched), but also get a "Historic Bridge" chip so
+      // they're visually identifiable as bridges the same way Select/Non-Select
+      // Bridges already are via their own dedicated cat.
+      bridgeTag: layerKey === 'bridges',
+      lat: f.geometry.coordinates[1], lon: f.geometry.coordinates[0],
+      weight: Utility.getRatingWeight(cat),
+      inDist: "",
+      reviewed: false,
+      url: Utility.getShaardUrl(shaard),
+      address: "", listedDate: ""
+    };
+  },
+
+  // No centroid marker for districts — a star there is indistinguishable from an
+  // individual NR site's star. The boundary itself is the interactive element
+  // instead: click to select + popup, same as a marker would, and hover/select
+  // (Markers.highlight/select) thickens the outline rather than ringing a dot.
+  drawDistrictBoundary(f, row) {
+    const baseStyle = { color: '#333', fillColor: '#9af0e9', fillOpacity: 0.3, weight: 1.5 };
+    const boundary = L.geoJSON(f, { interactive: true, style: baseStyle })
+      .bindPopup(`<div style="font-size:13px;"><strong>${Utility.escapeHtml(row.shaard)}</strong><br>${Utility.escapeHtml(row.name)}<br><br><div class="check-btn-group"><button class="check-btn" style="padding:4px 8px; font-size:11px;" onclick="Utility.openShaardTab('${Utility.getShaardUrl(row.shaard)}')">SHAARD</button><button class="check-btn check-btn-sv" style="padding:4px 8px; font-size:11px;" onclick="Utility.openStreetView(${row.lat}, ${row.lon})">Street View</button></div></div>`)
+      .addTo(districtLayer);
+    boundary.on('click', () => {
+      Markers.select(row.shaard);
+      const el = rowRegistry[row.shaard];
+      if (el) el.scrollIntoView({ behavior: 'smooth', block: 'center' });
     });
+    boundaryRegistry[row.shaard] = boundary;
+    boundaryBaseStyle[row.shaard] = baseStyle;
+  },
 
-    DuplicateEngine.check(tableData);
-    DuplicateOverrides.apply(tableData);
-
-    ManualData.apply(tableData);
-    globalTableData = tableData;
-
-    indotResultLayer.clearLayers();
-    tableData.filter(d => d.geometry).forEach(d => {
-      // className ties each shape to its filter pill's hide-<cat> CSS rule, same as
-      // marker icons and result cards. Registered in boundaryRegistry too, same as
-      // NR Districts, so hover/select highlights the outline in addition to the
-      // centroid marker's ring (these boundaries keep their marker, unlike districts).
-      const baseStyle = { className: `cat-${d.cat}`, color: CUSTOM_COLORS[d.cat], fillOpacity: 0, weight: 3 };
-      const boundary = L.geoJSON({ type: 'Feature', geometry: d.geometry, properties: {} }, {
-        interactive: false,
-        style: baseStyle
-      }).addTo(indotResultLayer);
-      boundaryRegistry[d.shaard] = boundary;
-      boundaryBaseStyle[d.shaard] = baseStyle;
-    });
-
-    DistrictEngine.check();
-    Table.render();
-    document.querySelector('.results-list').scrollTop = 0;
-    this.updateSummary(false);
-    Legend.update();
+  // className ties each shape to its filter pill's hide-<cat> CSS rule, same as
+  // marker icons and result cards. Registered in boundaryRegistry too, same as
+  // NR Districts, so hover/select highlights the outline in addition to the
+  // centroid marker's ring (these boundaries keep their marker, unlike districts).
+  drawIndotBoundary(d) {
+    const baseStyle = { className: `cat-${d.cat}`, color: CUSTOM_COLORS[d.cat], fillOpacity: 0, weight: 3 };
+    const boundary = L.geoJSON({ type: 'Feature', geometry: d.geometry, properties: {} }, {
+      interactive: false,
+      style: baseStyle
+    }).addTo(indotResultLayer);
+    boundaryRegistry[d.shaard] = boundary;
+    boundaryBaseStyle[d.shaard] = baseStyle;
   },
 
   updateSummary(loading) {
@@ -1626,22 +1750,29 @@ const Buffer = {
     document.getElementById('buffer-unit').disabled = currentBufferMode === 'extent';
   },
 
-  clear() {
+  // Everything a new query replaces: the drawn buffer, the result layers, and the
+  // registries indexing them. Split out of clear() so an ID search can swap in its
+  // single record without also wiping the search box and the pin it just set.
+  clearResults() {
     currentBufferCenter = null; currentBufferRadiusMeters = 0;
     currentBufferMode = 'point'; currentBufferSketch = null; currentBufferGeometry = null;
     bufferLayer.clearLayers(); districtLayer.clearLayers(); indotResultLayer.clearLayers(); managedLandsLayer.clearLayers();
     globalTableData = []; liveDistrictFeatures = []; globalManagedLands = []; markerRegistry = {}; rowRegistry = {};
     boundaryRegistry = {}; boundaryBaseStyle = {}; selectedShaard = null;
-    document.getElementById('buffer-status').innerText = 'Search an address, pin the map, draw a polygon, or capture the current map view to set your area of interest.';
-    document.getElementById('search-input').value = '';
     if (isBufferPinMode) this.togglePinMode();
     if (isPolygonMode) this.cancelPolygonMode();
+    ManagedLandNotice.render();
+  },
+
+  clear() {
+    this.clearResults();
+    document.getElementById('buffer-status').innerText = 'Search an address, pin the map, draw a polygon, or capture the current map view to set your area of interest.';
+    document.getElementById('search-input').value = '';
     searchPinLatLng = null;
     searchPinLayer.clearLayers();
     document.getElementById('use-search-pin-btn').disabled = true;
     Table.render();
     document.querySelector('.results-list').scrollTop = 0;
-    ManagedLandNotice.render();
     this.updateSummary(false);
     document.getElementById('summary-results').innerText = '—';
     Legend.update();
@@ -1753,7 +1884,14 @@ const DUPLICATE_GROUPS = [
   // cemeteries case above — go off bridge-like name text instead, matched against
   // all three bridge-describing layers (Historic + Select + Non-Select).
   { a: d => d.type === 'bridges' || d.type === 'selectBridges' || d.type === 'nonSelectBridges',
-    b: d => d.type === 'survey' && Utility.looksLikeBridgeName(d.name) }
+    b: d => d.type === 'survey' && Utility.looksLikeBridgeName(d.name) },
+  // A listed NR Site is usually also carried as a County Survey record — same
+  // building, two layers, no shared ID. Unlike the cases above there's no name
+  // pattern that narrows which survey rows are candidates (any of them could be
+  // the NR site), so proximity alone would flag half a downtown: require the two
+  // names to actually share a token before flagging, and leave the rest to the
+  // manual "Link as duplicate" button.
+  { a: d => d.type === 'nrSites', b: d => d.type === 'survey', requireNameMatch: true }
 ];
 
 // =====================================================================
@@ -1766,13 +1904,13 @@ const DUPLICATE_GROUPS = [
 const DuplicateEngine = {
   check(tableData) {
     tableData.forEach(d => { d.dupOf = null; d.dupDistanceM = null; d.dupNameMatch = false; d.confirmedDupTag = null; });
-    DUPLICATE_GROUPS.forEach(g => this.pairGroups(tableData, g.a, g.b));
+    DUPLICATE_GROUPS.forEach(g => this.pairGroups(tableData, g.a, g.b, g.requireNameMatch));
   },
 
   // Mutual-nearest-neighbor pairing between two groups of tableData rows — only
   // flags a pair when each side is the other's single closest match, so one record
   // doesn't grab every nearby candidate when several sites cluster.
-  pairGroups(tableData, matchA, matchB) {
+  pairGroups(tableData, matchA, matchB, requireNameMatch) {
     const groupA = tableData.filter(matchA);
     const groupB = tableData.filter(matchB);
     if (!groupA.length || !groupB.length) return;
@@ -1782,6 +1920,7 @@ const DuplicateEngine = {
 
     groupA.forEach(a => {
       groupB.forEach(b => {
+        if (requireNameMatch && !Utility.namesShareToken(a.name, b.name)) return;
         const dist = turf.distance(turf.point([a.lon, a.lat]), turf.point([b.lon, b.lat]), { units: 'meters' });
         if (dist > DUPLICATE_MAX_DISTANCE_METERS) return;
         const ba = bestForA.get(a.shaard);
@@ -1815,6 +1954,105 @@ const DuplicateEngine = {
     return tableData.some(o => oppositeMatch(o)
       && !(o.dupOf && o.dupStatus === 'confirmed')
       && turf.distance(turf.point([d.lon, d.lat]), turf.point([o.lon, o.lat]), { units: 'meters' }) <= DUPLICATE_LINK_SUGGEST_RADIUS_METERS);
+  }
+};
+
+// =====================================================================
+// MERGE ENGINE — one physical resource is often carried by several layers at
+// once: Pine Bluff Covered Bridge is an NR Site, a Historic Bridge, a County
+// Survey record AND an INDOT Select Bridge, all within 25m. Those group
+// automatically and export as ONE line naming the record the letter should
+// cite. Unlike DuplicateEngine — which only flags a pair for a human to confirm
+// — this acts on its own, so its evidence bar is deliberately higher: an
+// explicit ID reference, or the same name at the same place in another layer.
+// MergeOverrides splits a group it got wrong.
+// =====================================================================
+const MERGE_MAX_DISTANCE_METERS = 200;
+
+// Which record the letter cites when several layers describe one resource, best
+// first: an NR listing outranks everything; INDOT's bridge inventory outranks the
+// county survey; and the survey outranks Historic Bridge/Cemetery records, since
+// those two layers carry no rating of their own to classify the resource by.
+const MERGE_PRIORITY = ['nrSites', 'selectBridges', 'nonSelectBridges', 'survey', 'bridges', 'cemeteries'];
+
+const MergeEngine = {
+  check(tableData) {
+    tableData.forEach(d => {
+      d.mergeGroupKey = null; d.mergeSplit = false;
+      d.mergedInto = null; d.mergeAbsorbed = null; d.mergeCiteIds = null;
+    });
+
+    const rows = tableData.filter(d => MERGE_PRIORITY.includes(d.type));
+    const parent = {};
+    rows.forEach(d => { parent[d.shaard] = d.shaard; });
+    const find = s => { while (parent[s] !== s) { parent[s] = parent[parent[s]]; s = parent[s]; } return s; };
+    const union = (a, b) => { const ra = find(a), rb = find(b); if (ra !== rb) parent[ra] = rb; };
+
+    for (let i = 0; i < rows.length; i++) {
+      for (let j = i + 1; j < rows.length; j++) {
+        if (this.sameResource(rows[i], rows[j])) union(rows[i].shaard, rows[j].shaard);
+      }
+    }
+
+    const groups = {};
+    rows.forEach(d => { const r = find(d.shaard); (groups[r] = groups[r] || []).push(d); });
+
+    Object.values(groups).forEach(members => {
+      if (members.length < 2) return;
+      const key = members.map(m => m.shaard).sort().join('|');
+      members.forEach(m => { m.mergeGroupKey = key; });
+      // Taken apart by hand — the group is still recognized (so it can be put back
+      // together), it just doesn't collapse on export.
+      if (mergeOverrides[key] === 'split') { members.forEach(m => { m.mergeSplit = true; }); return; }
+
+      const winner = members.slice().sort((a, b) => MERGE_PRIORITY.indexOf(a.type) - MERGE_PRIORITY.indexOf(b.type))[0];
+      const losers = members.filter(m => m !== winner);
+      winner.mergeAbsorbed = losers.map(m => m.shaard);
+      winner.mergeCiteIds = this.citeIds(winner, losers);
+      losers.forEach(m => { m.mergedInto = winner.shaard; });
+    });
+  },
+
+  // Two records describe one resource when the INDOT inventory record literally
+  // names the other's ID in its own field, or when the same name turns up at the
+  // same spot in a different layer. A pair the reviewer already rejected as a
+  // duplicate is never merged.
+  sameResource(a, b) {
+    if (a.type === b.type) return false;
+    const ov = DuplicateOverrides.get(a.shaard, b.shaard);
+    if (ov && ov.status === 'rejected') return false;
+    if (this.idReference(a) === b.shaard || this.idReference(b) === a.shaard) return true;
+    if (!Utility.namesMatchForMerge(a.name, b.name)) return false;
+    return turf.distance(turf.point([a.lon, a.lat]), turf.point([b.lon, b.lat]), { units: 'meters' }) <= MERGE_MAX_DISTANCE_METERS;
+  },
+
+  // The HB-####/IHSSI number an INDOT bridge record carries in its own free-text
+  // field — an explicit pointer at another layer's record, so it needs no distance
+  // or name check on top. (Select/Non-Select Bridges usually have no name at all,
+  // which is exactly why they can't be matched the other way.)
+  idReference(d) {
+    if (d.type !== 'selectBridges' && d.type !== 'nonSelectBridges') return null;
+    const parsed = Utility.parseBridgeId(d.bridgeInfo && d.bridgeInfo.hbOrIhssi);
+    return parsed.type === 'none' ? null : parsed.id;
+  },
+
+  // Which absorbed IDs still get named on the exported line:
+  //   NR Site winner       -> none; the letter cites the listing and nothing else.
+  //   INDOT bridge winner  -> the HB- number, and only when the INDOT record isn't
+  //                           already citing it as its own ID.
+  //   County Survey winner -> the HB-/CR- record it stands in for, so the SHAARD
+  //                           number the reviewer knows the resource by stays on the line.
+  citeIds(winner, losers) {
+    if (winner.type === 'nrSites') return [];
+    if (winner.type === 'selectBridges' || winner.type === 'nonSelectBridges') {
+      if (/^HB-/i.test(Utility.getExportId(winner))) return [];
+      const hb = losers.find(m => m.type === 'bridges');
+      return hb ? [Utility.getExportId(hb)] : [];
+    }
+    if (winner.type === 'survey') {
+      return losers.filter(m => m.type === 'bridges' || m.type === 'cemeteries').map(m => Utility.getExportId(m));
+    }
+    return [];
   }
 };
 
@@ -2085,8 +2323,11 @@ const Table = {
       // cemetery by name) have no RATING field either — d.cat is already resolved
       // to 'cemeteries' at data-build time for both, so CAT_LABELS gives the right
       // badge text directly instead of the fabricated/missing d.rating, same as the
-      // 'listed' case below.
-      const displayRating = d.cat === 'listed' ? 'Listed' : d.cat === 'cemeteries' ? CAT_LABELS[d.cat] : d.rating;
+      // 'listed' case below. A reviewer's own call (StatusOverride) reads off cat
+      // too — otherwise the badge would keep the stale source rating text while
+      // wearing the override's color.
+      const displayRating = d.statusOverride ? CAT_LABELS[d.cat]
+        : d.cat === 'listed' ? 'Listed' : d.cat === 'cemeteries' ? CAT_LABELS[d.cat] : d.rating;
       const badgeColor = CUSTOM_COLORS[d.cat] || CUSTOM_COLORS.other;
       const textColor = badgeColor === CUSTOM_COLORS.other ? '#333' : '#fff';
       ratingBadge = `<span class="rating-badge" style="background-color:${badgeColor}; color:${textColor};">${Utility.escapeHtml(displayRating)}</span>`;
@@ -2130,8 +2371,82 @@ const Table = {
           </div>
         </div>
         ${Table.addDataBlock(d)}
+        ${Table.renderMergeBlock(d)}
+        ${Table.renderStatusBlock(d)}
         ${Table.renderDupBlock(d)}
       </div>`;
+  },
+
+  // What MergeEngine did to this record, and the way out of it. Every member of a
+  // group can split it, so it doesn't matter which card the reviewer is looking at
+  // when they decide the grouping is wrong.
+  renderMergeBlock(d) {
+    if (!d.mergeGroupKey) return '';
+    const others = d.mergeGroupKey.split('|').filter(s => s !== d.shaard);
+    if (d.mergeSplit) {
+      return `<div class="add-data-value" onclick="event.stopPropagation()">
+          <span>Exports separately from ${Utility.escapeHtml(others.join(', '))}</span>
+          <span class="edit-link" onclick="Table.rejoinMerge('${Utility.escapeHtml(d.mergeGroupKey)}')">Re-merge</span>
+        </div>`;
+    }
+    const summary = d.mergedInto
+      ? `Same resource as ${Utility.escapeHtml(d.mergedInto)} — exports on that line`
+      : `Exports for ${others.length} record${others.length > 1 ? 's' : ''}: ${Utility.escapeHtml(others.join(', '))}`;
+    return `<div class="add-data-value" onclick="event.stopPropagation()">
+        <span>${summary}</span>
+        <span class="edit-link" onclick="Table.splitMerge('${Utility.escapeHtml(d.mergeGroupKey)}')">Split</span>
+      </div>`;
+  },
+
+  splitMerge(key) {
+    MergeOverrides.split(key);
+    MergeEngine.check(globalTableData);
+    Table.render();
+    if (document.getElementById('export-modal-backdrop').style.display === 'flex') Export.renderList();
+  },
+
+  rejoinMerge(key) {
+    MergeOverrides.rejoin(key);
+    MergeEngine.check(globalTableData);
+    Table.render();
+    if (document.getElementById('export-modal-backdrop').style.display === 'flex') Export.renderList();
+  },
+
+  // The reviewer's own category call — for what the source rating can't say: the
+  // building is gone, or an internal file determined it eligible. Offered on the
+  // same rows as Add Data (SHAARD properties, not INDOT boundary records).
+  renderStatusBlock(d) {
+    if (!Utility.isManualDataEligible(d)) return '';
+    if (d.statusOverride) {
+      const opt = STATUS_OVERRIDE_OPTIONS.find(o => o.key === d.statusOverride);
+      return `<div class="add-data-value" onclick="event.stopPropagation()">
+          <span>Marked ${Utility.escapeHtml(opt ? opt.label : d.statusOverride)} by reviewer</span>
+          <span class="edit-link" onclick="Table.clearStatusOverride('${d.shaard}')">Undo</span>
+        </div>`;
+    }
+    const buttons = STATUS_OVERRIDE_OPTIONS.map(o =>
+      `<button class="add-data-link" onclick="event.stopPropagation(); Table.setStatusOverride('${d.shaard}', '${o.key}')">${o.short}</button>`
+    ).join('');
+    return `<div class="status-override-row">${buttons}</div>`;
+  },
+
+  setStatusOverride(shaard, status) {
+    StatusOverride.set(shaard, status);
+    StatusOverride.apply(globalTableData);
+    Table.render();
+  },
+
+  clearStatusOverride(shaard) {
+    const d = globalTableData.find(x => x.shaard === shaard);
+    if (!d) return;
+    StatusOverride.clear(shaard);
+    if (d.baseCat !== undefined) {
+      d.cat = d.baseCat;
+      d.weight = Utility.getRatingWeight(d.cat);
+      d.baseCat = undefined;
+    }
+    d.statusOverride = null;
+    Table.render();
   },
 
   // Which manual fields this row needs: NR Sites/Districts cite a listing date,
@@ -2194,6 +2509,9 @@ const Table = {
       manualData[shaard][f.key] = val;
     });
     ManualData.save();
+    // A name typed in here can be the thing that identifies a nameless INDOT bridge
+    // record as an existing HB-/survey record, so re-group before re-rendering.
+    MergeEngine.check(globalTableData);
     addDataOpenFor = null;
     Table.render();
   },
@@ -2234,7 +2552,7 @@ const Table = {
     // heuristic missed. Skipped entirely when nothing of the opposite type is even
     // nearby — linking two sites that are obviously unrelated isn't a real use case,
     // just card clutter.
-    const dupEligibleTypes = ['cemeteries', 'survey', 'bridges', 'selectBridges', 'nonSelectBridges'];
+    const dupEligibleTypes = ['cemeteries', 'survey', 'bridges', 'selectBridges', 'nonSelectBridges', 'nrSites'];
     if (!dupEligibleTypes.includes(d.type)) return '';
     if (!DuplicateEngine.hasNearbyCandidate(d, globalTableData)) return '';
     if (dupLinkOpenFor === d.shaard) {
@@ -2301,8 +2619,9 @@ const Table = {
     if (isIndotBoundary) {
       ratingBadge = `<span class="rating-badge" style="background-color:${CUSTOM_COLORS[d.cat]}; color:#fff;">${CAT_LABELS[d.cat]}</span>`;
     } else if (!isBridgeRef) {
-      // Same "cat already resolved to 'cemeteries'" reasoning as Table.renderCard.
-      const displayRating = d.cat === 'listed' ? 'Listed' : d.cat === 'cemeteries' ? CAT_LABELS[d.cat] : d.rating;
+      // Same "cat already resolved to 'cemeteries'"/override reasoning as Table.renderCard.
+      const displayRating = d.statusOverride ? CAT_LABELS[d.cat]
+        : d.cat === 'listed' ? 'Listed' : d.cat === 'cemeteries' ? CAT_LABELS[d.cat] : d.rating;
       const badgeColor = CUSTOM_COLORS[d.cat] || CUSTOM_COLORS.other;
       const textColor = badgeColor === CUSTOM_COLORS.other ? '#333' : '#fff';
       ratingBadge = `<span class="rating-badge" style="background-color:${badgeColor}; color:${textColor};">${Utility.escapeHtml(displayRating)}</span>`;
@@ -2368,17 +2687,20 @@ const Table = {
 // covers the "found a demolished Notable" / "a Contributing turned out eligible"
 // exception cases without a second tool.
 // =====================================================================
-const EXPORT_DEFAULT_ON = new Set(['outstanding', 'notable', 'listed', 'nrhpEligible', 'selectBridge']);
+const EXPORT_DEFAULT_ON = new Set(['outstanding', 'notable', 'listed', 'eligible', 'nrhpEligible', 'selectBridge', 'nonSelectBridge']);
 // Display order for the export list, split out further than the raw `cat` field —
 // NR Sites and NR Districts share cat 'listed' but are shown as separate groups,
 // distinguished by `type`. Groups likely to be huge (Contributing, Non-Contributing,
 // Demolished, Other) start collapsed so the modal isn't a wall of rows by default.
-// Select Bridges is grouped with the other default-checked/expanded categories;
-// Non-Select Bridges and Cemeteries stay collapsed/unchecked alongside Other, since
-// they weren't asked to be exported by default.
+// Select AND Non-Select Bridges are both default-checked/expanded — being on either
+// INDOT inventory is the eligibility call for a bridge, so both file under ELIGIBLE
+// (see EXPORT_SECTIONS). Cemeteries stay collapsed/unchecked alongside Other: a CR-
+// record confirmed as the same site as a County Survey point exports as that survey
+// row instead (see MergeEngine), so the ones left in this group are the unmerged ones.
 const EXPORT_GROUPS = [
   { key: 'outstanding',      label: 'Outstanding',             match: d => d.cat === 'outstanding',                          collapsed: false },
   { key: 'notable',          label: 'Notable',                  match: d => d.cat === 'notable',                              collapsed: false },
+  { key: 'eligible',         label: 'Eligible',                 match: d => d.cat === 'eligible',                             collapsed: false },
   { key: 'nrhpEligible',     label: 'Determined NRHP Eligible', match: d => d.cat === 'nrhpEligible',                         collapsed: false },
   { key: 'nrSites',          label: 'NR Sites',                 match: d => d.cat === 'listed' && d.type !== 'nrDistricts',  collapsed: false },
   { key: 'nrDistricts',      label: 'NR Districts',             match: d => d.cat === 'listed' && d.type === 'nrDistricts', collapsed: false },
@@ -2387,9 +2709,22 @@ const EXPORT_GROUPS = [
   { key: 'non-contributing', label: 'Non-Contributing',         match: d => d.cat === 'non-contributing',                     collapsed: true },
   { key: 'demolished',       label: 'Demolished',               match: d => d.cat === 'demolished',                           collapsed: true },
   { key: 'other',            label: 'Other',                    match: d => d.cat === 'other',                                collapsed: true },
-  { key: 'nonSelectBridge',  label: 'Non-Select Bridges',       match: d => d.cat === 'nonSelectBridge',                      collapsed: true },
+  { key: 'nonSelectBridge',  label: 'Non-Select Bridges',       match: d => d.cat === 'nonSelectBridge',                      collapsed: false },
   { key: 'cemeteries',       label: 'Cemeteries',               match: d => d.cat === 'cemeteries',                           collapsed: true }
 ];
+// Headings the copied text is filed under, in letter order. Coarser than
+// EXPORT_GROUPS (which is the modal's own checklist): Outstanding and Notable are
+// both "potentially eligible" in a letter, and NR Sites and NR Districts are both
+// "NR-listed". A record matches at most one section — the first one it hits.
+const EXPORT_SECTIONS = [
+  { header: 'POTENTIALLY ELIGIBLE', match: d => d.cat === 'outstanding' || d.cat === 'notable' },
+  // Being carried on INDOT's Select or Non-Select Bridge inventory is itself the
+  // eligibility call for a bridge, so both file under ELIGIBLE alongside the
+  // reviewer's own manual eligible marks.
+  { header: 'ELIGIBLE',             match: d => d.cat === 'eligible' || d.cat === 'selectBridge' || d.cat === 'nonSelectBridge' },
+  { header: 'NR-LISTED',            match: d => d.cat === 'listed' }
+];
+
 let exportSelected = new Set();   // shaard values currently checked in the modal
 let exportCollapsedGroups = new Set(EXPORT_GROUPS.filter(g => g.collapsed).map(g => g.key));
 
@@ -2418,6 +2753,9 @@ const Export = {
       // Historic District" map switch, just always applied here regardless of
       // the switch's current state.
       && !(d.type === 'survey' && d.inDist)
+      // Absorbed into another layer's record for the same physical resource —
+      // the group exports as one line off its winner (see MergeEngine).
+      && !d.mergedInto
     );
   },
 
@@ -2471,10 +2809,14 @@ const Export = {
     const checked = exportSelected.has(d.shaard) ? 'checked' : '';
     const missing = fields.some(f => !(d[f.key] || '').trim());
     const fieldInputs = fields.map(f => `<input type="text" class="export-row-field ${(d[f.key] || '').trim() ? '' : 'missing'}" placeholder="${Utility.escapeHtml(f.label)}" value="${Utility.escapeHtml(d[f.key] || '')}" onclick="event.stopPropagation()" onchange="Export.updateField('${d.shaard}', '${f.key}', this.value)">`).join('');
-    // Both sides of a confirmed duplicate pair still get their own export row
-    // (safer than picking one to drop) — this note just cross-references the two
-    // so neither reads as an unrelated extra site.
-    const dupNote = (d.dupOf && d.dupStatus === 'confirmed')
+    // A merged group's absorbed records aren't listed at all — this row IS them, so
+    // it says which ones it's standing in for and offers a way out. A confirmed
+    // duplicate that wasn't merged still just cross-references the other row, which
+    // gets its own line (safer than picking one to drop).
+    const absorbed = d.mergeAbsorbed || [];
+    const dupNote = absorbed.length
+      ? `<div class="export-row-dupnote">Merged with ${Utility.escapeHtml(absorbed.join(', '))} <span class="edit-link" onclick="event.stopPropagation(); Table.splitMerge('${Utility.escapeHtml(d.mergeGroupKey)}')">Split</span></div>`
+      : (d.dupOf && d.dupStatus === 'confirmed')
       ? `<div class="export-row-dupnote">Confirmed duplicate of ${Utility.escapeHtml(d.dupOf)}</div>` : '';
     return `<div class="export-row ${missing ? 'missing-field' : ''}" data-shaard="${d.shaard}">
         <input type="checkbox" ${checked} onchange="Export.toggle('${d.shaard}', this.checked)">
@@ -2505,10 +2847,25 @@ const Export = {
 
   updatePreview() {
     const items = this.candidates().filter(d => exportSelected.has(d.shaard));
-    const blocks = EXPORT_GROUPS
-      .map(g => items.filter(g.match).map(d => Utility.getExportLine(d)))
-      .filter(lines => lines.length);
-    document.getElementById('export-preview').value = blocks.map(lines => lines.join('\n')).join('\n----------------------------------------\n');
+    const blocks = [];
+    const headed = new Set();
+
+    // The three headings the letter is actually written under. Everything else
+    // (bridges, cemeteries, contributing, …) keeps its own unlabeled block below,
+    // separated by the divider, since those aren't filed under one of these.
+    EXPORT_SECTIONS.forEach(section => {
+      const matched = items.filter(section.match);
+      if (!matched.length) return;
+      matched.forEach(d => headed.add(d.shaard));
+      blocks.push(`${section.header}\n${matched.map(d => Utility.getExportLine(d)).join('\n')}`);
+    });
+
+    EXPORT_GROUPS.forEach(g => {
+      const lines = items.filter(d => !headed.has(d.shaard) && g.match(d)).map(d => Utility.getExportLine(d));
+      if (lines.length) blocks.push(lines.join('\n'));
+    });
+
+    document.getElementById('export-preview').value = blocks.join('\n----------------------------------------\n');
     document.getElementById('export-count').innerText = `${items.length} selected`;
   },
 
