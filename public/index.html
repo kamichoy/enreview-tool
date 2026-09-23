@@ -336,6 +336,19 @@
         <div id="live-layers-list-indot"></div>
       </div>
 
+      <!-- My Data (backup / import / Demolished list) -->
+      <div class="side-section">
+        <h3>💾 My Data</h3>
+        <div class="buffer-mode-group">
+          <button class="btn btn-set-location" onclick="MyData.exportBackup()">⬇️ Export Backup</button>
+          <button class="btn btn-set-location" onclick="MyData.pickBackup()">⬆️ Import Backup</button>
+          <button class="btn btn-set-location" onclick="MyData.exportDemolished()">🏚 Export Demolished List</button>
+        </div>
+        <input type="file" id="backup-file-input" accept=".json,application/json" style="display:none;"
+               onchange="MyData.importBackup(this.files[0]); this.value='';">
+        <div class="search-hint">Your Add Data entries, Eligible/Not Eligible/Demolished marks, and duplicate decisions are saved in this browser only. Export a backup to keep them or move them to another computer. The Demolished list is a CSV for SHAARD staff; a mark clears itself once SHAARD rates the property as demolished.</div>
+      </div>
+
       <!-- Legend -->
       <div class="side-section" style="border-bottom:none;">
         <h3>Legend</h3>
@@ -574,6 +587,7 @@ let addDataOpenFor = null;                // shaard of the card whose Add Data f
 let duplicateOverrides = {};              // sorted "shaardA|shaardB" -> { a, b, status } — user-entered, survives re-buffer + reload
 let dupLinkOpenFor = null;                // shaard of the card whose manual-link form is currently expanded
 let statusOverrides = {};                 // shaard -> 'eligible' | 'notEligible' | 'demolished' — reviewer's own category call, survives re-buffer + reload
+let statusOverrideDetails = {};           // shaard -> { markedOn, name, address, lat, lon, url, sourceRating } — so the Demolished list can be built without the record being in the current buffer
 let mergeOverrides = {};                  // "shaardA|shaardB|…" -> 'split' — merge groups taken apart by hand, survives re-buffer + reload
 let selectedShaard = null;                // shaard of the marker/card currently showing the persistent selection ring
 let extentHistory = [];                   // [{ center: L.LatLng, zoom }] — every resting map view, oldest first
@@ -587,6 +601,7 @@ function initApp() {
   manualData = ManualData.load();
   duplicateOverrides = DuplicateOverrides.load();
   statusOverrides = StatusOverride.load();
+  statusOverrideDetails = StatusOverride.loadDetails();
   mergeOverrides = MergeOverrides.load();
   Layers.initMap();
   Layers.initLiveLayers();
@@ -651,21 +666,61 @@ const StatusOverride = {
     try { return JSON.parse(localStorage.getItem('statusOverrides') || '{}'); }
     catch (e) { return {}; }
   },
+  loadDetails() {
+    try { return JSON.parse(localStorage.getItem('statusOverrideDetails') || '{}'); }
+    catch (e) { return {}; }
+  },
   save() {
     localStorage.setItem('statusOverrides', JSON.stringify(statusOverrides));
+    localStorage.setItem('statusOverrideDetails', JSON.stringify(statusOverrideDetails));
   },
-  set(shaard, status) { statusOverrides[shaard] = status; this.save(); },
-  clear(shaard) { delete statusOverrides[shaard]; this.save(); },
+  // The rest of the details are filled in by apply(), which runs right after.
+  set(shaard, status) {
+    statusOverrides[shaard] = status;
+    statusOverrideDetails[shaard] = { markedOn: Utility.todayStamp() };
+    this.save();
+  },
+  clear(shaard) { delete statusOverrides[shaard]; delete statusOverrideDetails[shaard]; this.save(); },
 
   apply(tableData) {
+    let changed = false;
     tableData.forEach(d => {
       const status = statusOverrides[d.shaard];
       if (!status || !STATUS_OVERRIDE_OPTIONS.some(o => o.key === status)) return;
+      const sourceCat = d.baseCat !== undefined ? d.baseCat : d.cat;
+      // The source has caught up with the reviewer's call (e.g. SHAARD now rates
+      // it demolished after the Demolished list was sent in) — the mark has done
+      // its job, so drop it and let the record show as the source rates it.
+      if (sourceCat === status) {
+        delete statusOverrides[d.shaard];
+        delete statusOverrideDetails[d.shaard];
+        changed = true;
+        d.cat = sourceCat;
+        d.weight = Utility.getRatingWeight(sourceCat);
+        d.baseCat = undefined;
+        d.statusOverride = null;
+        return;
+      }
+      // Snapshot what the Demolished list needs every time the record is loaded, so
+      // it picks up Add Data edits too. Marks made before details were kept get
+      // backfilled here, with no markedOn date.
+      const det = statusOverrideDetails[d.shaard] || {};
+      const snap = {
+        markedOn: det.markedOn || '',
+        name: d.name || '', address: d.address || '',
+        lat: d.lat, lon: d.lon, url: d.url || '',
+        sourceRating: d.rating || CAT_LABELS[sourceCat] || ''
+      };
+      if (JSON.stringify(snap) !== JSON.stringify(det)) {
+        statusOverrideDetails[d.shaard] = snap;
+        changed = true;
+      }
       if (d.baseCat === undefined) d.baseCat = d.cat;  // what to restore on Undo
       d.statusOverride = status;
       d.cat = status;
       d.weight = Utility.getRatingWeight(status);
     });
+    if (changed) this.save();
   }
 };
 
@@ -757,6 +812,11 @@ const Utility = {
   },
   escapeHtml(str) {
     return String(str).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  },
+  // Local-time YYYY-MM-DD, for "marked on" dates and download filenames.
+  todayStamp() {
+    const t = new Date();
+    return `${t.getFullYear()}-${String(t.getMonth() + 1).padStart(2, '0')}-${String(t.getDate()).padStart(2, '0')}`;
   },
   // INDOT eligibility-determination boundaries are their own INDOT-side records, not
   // SHAARD properties with an address/listing history — Add Data / Export don't apply.
@@ -2387,7 +2447,9 @@ const Table = {
           <span class="edit-link" onclick="Table.clearStatusOverride('${d.shaard}')">Undo</span>
         </div>`;
     }
-    const buttons = STATUS_OVERRIDE_OPTIONS.map(o =>
+    // No point offering the category the source already has — StatusOverride.apply
+    // would drop that mark straight away.
+    const buttons = STATUS_OVERRIDE_OPTIONS.filter(o => o.key !== d.cat).map(o =>
       `<button class="add-data-link" onclick="event.stopPropagation(); Table.setStatusOverride('${d.shaard}', '${o.key}')">${o.short}</button>`
     ).join('');
     return `<div class="status-override-row">${buttons}</div>`;
@@ -3053,6 +3115,108 @@ const Legend = {
     section.innerHTML = `<h4>${section.querySelector('h4') ? section.querySelector('h4').innerText : ''}</h4>${items}`;
   }
 };
+// =====================================================================
+// MY DATA — everything the reviewer has entered lives in this browser's
+// localStorage only. Backup/Import moves it to another browser or computer;
+// the Demolished list is what gets sent to SHAARD staff so the source record
+// can be updated (StatusOverride.apply drops the mark once it has been).
+// =====================================================================
+const BACKUP_KEYS = [
+  { key: 'manualPropertyData',    label: 'Add Data entries' },
+  { key: 'statusOverrides',       label: 'Eligible / Not Eligible / Demolished marks' },
+  { key: 'statusOverrideDetails', label: null },  // rides along with the marks above
+  { key: 'duplicateOverrides',    label: 'duplicate decisions' },
+  { key: 'mergeOverrides',        label: 'merge decisions' }
+];
+
+const MyData = {
+  exportBackup() {
+    const data = {};
+    BACKUP_KEYS.forEach(({ key }) => {
+      try { data[key] = JSON.parse(localStorage.getItem(key) || '{}'); }
+      catch (e) { data[key] = {}; }
+    });
+    const file = { app: 'EnReviewTool', version: 1, exportedAt: new Date().toISOString(), data };
+    this.download(`enreview-backup-${Utility.todayStamp()}.json`, JSON.stringify(file, null, 2), 'application/json');
+  },
+
+  pickBackup() {
+    document.getElementById('backup-file-input').click();
+  },
+
+  // Merges rather than replaces: an entry for the same property/pair takes the
+  // imported value, and anything only in this browser is kept — importing an
+  // older backup can't wipe out newer work.
+  async importBackup(file) {
+    if (!file) return;
+    let parsed;
+    try { parsed = JSON.parse(await file.text()); } catch (e) { parsed = null; }
+    if (!parsed || parsed.app !== 'EnReviewTool' || !parsed.data || typeof parsed.data !== 'object') {
+      alert('That file isn\'t an EnReview backup.');
+      return;
+    }
+    const summary = BACKUP_KEYS.filter(k => k.label)
+      .map(k => `• ${Object.keys(parsed.data[k.key] || {}).length} ${k.label}`).join('\n');
+    const when = parsed.exportedAt ? ` (exported ${new Date(parsed.exportedAt).toLocaleString()})` : '';
+    if (!confirm(`Import this backup${when}?\n\n${summary}\n\nEntries for the same property replace what's in this browser; everything else here is kept.`)) return;
+
+    BACKUP_KEYS.forEach(({ key }) => {
+      const incoming = parsed.data[key];
+      if (!incoming || typeof incoming !== 'object') return;
+      let current;
+      try { current = JSON.parse(localStorage.getItem(key) || '{}'); } catch (e) { current = {}; }
+      localStorage.setItem(key, JSON.stringify(Object.assign(current, incoming)));
+    });
+    manualData = ManualData.load();
+    duplicateOverrides = DuplicateOverrides.load();
+    statusOverrides = StatusOverride.load();
+    statusOverrideDetails = StatusOverride.loadDetails();
+    mergeOverrides = MergeOverrides.load();
+
+    // Re-run the current buffer so every imported entry is applied the same way a
+    // fresh fetch would; a single ID-search result just gets re-applied in place.
+    if (Buffer.hasBuffer()) {
+      await Buffer.fetch();
+    } else if (globalTableData.length) {
+      ManualData.apply(globalTableData);
+      StatusOverride.apply(globalTableData);
+      Table.render();
+    }
+    alert('Backup imported.');
+  },
+
+  // CSV (opens in Excel) of every property marked 🏚 Demolished, whether or not
+  // it's in the current buffer — details come from statusOverrideDetails.
+  exportDemolished() {
+    const rows = Object.keys(statusOverrides)
+      .filter(s => statusOverrides[s] === 'demolished')
+      .map(s => ({ shaard: s, ...(statusOverrideDetails[s] || {}) }))
+      .sort((a, b) => a.shaard.localeCompare(b.shaard));
+    if (!rows.length) { alert('No properties are marked 🏚 Demolished.'); return; }
+
+    const header = ['SHAARD ID', 'Name', 'Address', 'Rating on file', 'Latitude', 'Longitude', 'Marked demolished on', 'SHAARD link'];
+    const cell = v => {
+      const s = v === undefined || v === null ? '' : String(v);
+      return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+    };
+    const lines = [header, ...rows.map(r => [r.shaard, r.name, r.address, r.sourceRating, r.lat, r.lon, r.markedOn, r.url])]
+      .map(cols => cols.map(cell).join(','));
+    // Leading BOM so Excel reads it as UTF-8 instead of mangling non-ASCII names.
+    this.download(`demolished-properties-${Utility.todayStamp()}.csv`, '﻿' + lines.join('\r\n'), 'text/csv');
+  },
+
+  download(filename, text, type) {
+    const url = URL.createObjectURL(new Blob([text], { type }));
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 0);
+  }
+};
+
 // =====================================================================
 // PANEL RESIZER — drag the handle to resize the results panel
 // =====================================================================

@@ -72,8 +72,13 @@ County Survey points that fall inside an NR Historic District are left out of th
 
 A **confirmed duplicate** pair (see Results panel above) still exports as two separate rows rather than dropping one — safer than guessing which side to keep. Each row gets a note under it ("Confirmed duplicate of …") and its exported line cites the other record's ID in parentheses, e.g. `Oak Hill Cemetery, CR-1234 (#123-456-7890)`.
 
+### 6. My Data (left sidebar)
+- **⬇️ Export Backup** — downloads everything you've entered in this browser (Add Data entries, Eligible/Not Eligible/Demolished marks, duplicate and merge decisions) as one `.json` file.
+- **⬆️ Import Backup** — loads a backup file into this browser, e.g. on another computer. It merges rather than replaces: an entry for the same property takes the imported value, and anything only in this browser is kept. The current results refresh right away.
+- **🏚 Export Demolished List** — downloads a `.csv` (opens in Excel) of every property you've marked 🏚 Demolished, including ones outside the current buffer, to send to SHAARD staff so they can update the record. Columns: SHAARD ID, Name, Address, Rating on file, Latitude, Longitude, Marked demolished on, SHAARD link. Once SHAARD updates a property to demolished, your mark clears itself the next time that property shows up in results, and it drops off this list.
+
 ## Good to know
-- **Reviewed checkmarks, Add Data entries, Eligible/Not Eligible/Demolished marks, and duplicate confirm/reject/link decisions are saved in your browser only** (localStorage), tied to this specific file/browser/computer. They are not shared with coworkers and won't survive clearing browser data or switching computers — export anything you need to keep.
+- **Reviewed checkmarks, Add Data entries, Eligible/Not Eligible/Demolished marks, and duplicate confirm/reject/link decisions are saved in your browser only** (localStorage), tied to this specific file/browser/computer. They are not shared with coworkers and won't survive clearing browser data or switching computers — use **My Data → Export Backup** to keep a copy or move it to another computer.
 - Address search only works within Indiana.
 - All property/GIS data is fetched live — nothing is stored in this repo, so the dashboard always reflects current DHPA/INDOT records.
 
