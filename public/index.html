@@ -257,6 +257,12 @@
      confirmed as a duplicate of one (dup-tag-bridges). */
   body.hide-historicBridge .type-bridges, body.hide-historicBridge .dup-tag-bridges { display: none !important; }
 
+  /* Footer disclaimer */
+  .app-footer { flex: 0 0 auto; background: white; border-top: 1px solid var(--border); padding: 6px 20px; font-size: 11px; line-height: 1.45; color: var(--text-muted); }
+  .app-footer b { color: var(--text); }
+  .app-footer a { color: var(--primary); text-decoration: none; font-weight: 600; }
+  .app-footer a:hover { text-decoration: underline; }
+
   ::-webkit-scrollbar { width: 9px; height: 9px; }
   ::-webkit-scrollbar-thumb { background: #d3d9de; border-radius: 5px; }
 </style>
@@ -398,6 +404,13 @@
     </div>
 
   </div>
+
+  <!-- Footer -->
+  <footer class="app-footer">
+    <b>Disclaimer:</b> This is a personal project by Kami Cai, made for convenience only. It is not an official tool and is not affiliated with or endorsed by Indiana DHPA, INDOT, Indiana DNR, or any other data provider. Data is pulled from their public map services and may be out of date or incomplete. Always confirm details with the original source before relying on them for a review.
+    Data is refreshed from these sources periodically, not on a fixed schedule. Features last updated: September 22, 2026. ·
+    <a href="https://github.com/kamichoy/EnReviewTool" target="_blank" rel="noopener">GitHub</a>
+  </footer>
 </div>
 
 <!-- ============ EXPORT MODAL ============ -->
