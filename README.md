@@ -62,17 +62,18 @@ Every property found in your buffer shows as a card with:
 - **Sort** by survey number or rating
 - **Mark as reviewed** checkbox — dims the card once you've checked it off (this is a personal working list, not shared — see note below)
 - **Add Data** — fill in an address or listed date if the source record is missing one, used when building the export list
+- **✅ Eligible / 🚫 Not Eligible / 🏚 Demolished** — your own call when the source rating is out of date, e.g. a site the survey still rates Notable but that has since been torn down, or one an internal file shows was determined NRHP-eligible or not eligible. Clicking one moves the record into that category everywhere: badge color, map dot, filter pill, sort order, and Export group. The card then reads "Marked Eligible/Not Eligible/Demolished by reviewer" with an **Undo** link to restore the original rating. Offered on SHAARD records only, not on INDOT Eligible/Not Eligible boundaries (those already carry a determination).
 - **SHAARD / Street View buttons** — open the property's official DHPA record and a Google Street View panorama at its coordinates, each in its own new tab, so you can pick one instead of always getting both at once. Bridges with no HB/IHSSI record on file only get the Street View button (there's nothing to link to on SHAARD).
 
 ### 5. Export
-Click **📤 Export** to build a letter-ready list. Results are grouped into collapsible categories — Outstanding, Notable, Determined NRHP Eligible, NR Sites, NR Districts, and Select Bridges start expanded and checked by default; Contributing, Non-Contributing, Demolished, Other, Non-Select Bridges, and Cemeteries start collapsed and unchecked, but everything found in the buffer stays selectable. Click a category header to expand/collapse it, or use the checkbox next to it to select/deselect every row in that category at once; edit names/addresses inline as needed, then **Copy to Clipboard** and paste.
+Click **📤 Export** to build a letter-ready list. Results are grouped into collapsible categories — Outstanding, Notable, Eligible (records you marked ✅ Eligible), Determined NRHP Eligible, NR Sites, NR Districts, and Select Bridges start expanded and checked by default; Contributing, Non-Contributing, Not Eligible, Demolished, Other, Non-Select Bridges, and Cemeteries start collapsed and unchecked, but everything found in the buffer stays selectable. Click a category header to expand/collapse it, or use the checkbox next to it to select/deselect every row in that category at once; edit names/addresses inline as needed, then **Copy to Clipboard** and paste.
 
 County Survey points that fall inside an NR Historic District are left out of the export entirely (same reasoning as the **In Historic District** toggle above, but always applied here regardless of that toggle's state) — the district listing already covers them.
 
 A **confirmed duplicate** pair (see Results panel above) still exports as two separate rows rather than dropping one — safer than guessing which side to keep. Each row gets a note under it ("Confirmed duplicate of …") and its exported line cites the other record's ID in parentheses, e.g. `Oak Hill Cemetery, CR-1234 (confirmed duplicate of #123-456-7890)`.
 
 ## Good to know
-- **Reviewed checkmarks, Add Data entries, and duplicate confirm/reject/link decisions are saved in your browser only** (localStorage), tied to this specific file/browser/computer. They are not shared with coworkers and won't survive clearing browser data or switching computers — export anything you need to keep.
+- **Reviewed checkmarks, Add Data entries, Eligible/Not Eligible/Demolished marks, and duplicate confirm/reject/link decisions are saved in your browser only** (localStorage), tied to this specific file/browser/computer. They are not shared with coworkers and won't survive clearing browser data or switching computers — export anything you need to keep.
 - Address search only works within Indiana.
 - All property/GIS data is fetched live — nothing is stored in this repo, so the dashboard always reflects current DHPA/INDOT records.
 

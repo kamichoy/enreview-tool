@@ -167,7 +167,7 @@
 
   /* Add Data (manual address / listed-date entry) */
   .add-data-row { margin-top: 6px; }
-  .status-override-row { margin-top: 6px; display: flex; gap: 12px; }
+  .status-override-row { margin-top: 6px; display: flex; flex-wrap: wrap; gap: 4px 12px; }
   .add-data-link { background: none; border: none; padding: 0; color: var(--primary); font-size: 0.78em; font-weight: 600; cursor: pointer; text-decoration: underline; }
   .add-data-value { font-size: 0.8em; color: var(--text); background: #f8f9fa; border: 1px dashed var(--border); border-radius: 5px; padding: 4px 7px; margin-top: 4px; display: flex; justify-content: space-between; gap: 6px; align-items: center; }
   .add-data-value .edit-link { color: var(--primary); cursor: pointer; font-size: 0.9em; text-decoration: underline; flex: 0 0 auto; }
@@ -239,6 +239,7 @@
   body.hide-non-contributing .cat-non-contributing { display: none !important; }
   body.hide-listed .cat-listed { display: none !important; }
   body.hide-eligible .cat-eligible { display: none !important; }
+  body.hide-notEligible .cat-notEligible { display: none !important; }
   body.hide-demolished .cat-demolished { display: none !important; }
   body.hide-other .cat-other { display: none !important; }
   body.hide-cemeteries .cat-cemeteries, body.hide-cemeteries .dup-tag-cemeteries { display: none !important; }
@@ -439,6 +440,7 @@ const CUSTOM_COLORS = {
   "non-contributing": "#0db0f1",
   "listed":           "#fcae12",
   "eligible":         "#17a2b8",
+  "notEligible":      "#a1887f",
   "demolished":       "#383838",
   "other":            "#f7e802",
   "cemeteries":       "#1434c4",
@@ -451,7 +453,7 @@ const CUSTOM_COLORS = {
 const CAT_LABELS = {
   outstanding: "Outstanding", notable: "Notable", contributing: "Contributing",
   "non-contributing": "Non-Contributing", listed: "Listed (NR)", eligible: "Eligible",
-  demolished: "Demolished", other: "Other",
+  notEligible: "Not Eligible", demolished: "Demolished", other: "Other",
   cemeteries: "Cemeteries", selectBridge: "Select Bridges", nonSelectBridge: "Non-Select Bridges",
   nrhpEligible: "Determined NRHP Eligible", nrhpNotEligible: "Determined Not NRHP Eligible"
 };
@@ -459,12 +461,13 @@ const CAT_LABELS = {
 // Categories a reviewer can assign by hand when the source RATING/STATUS field
 // doesn't reflect what they found — a site the survey still rates as Notable but
 // that has since been torn down, or one an internal file shows was determined
-// NRHP-eligible. Both are existing/first-class cats, so an override just moves the
+// NRHP-eligible or not eligible. All are first-class cats, so an override just moves the
 // record into that bucket: colors, filter pills, sort weight and export grouping
 // all follow with no special-casing. See StatusOverride.
 const STATUS_OVERRIDE_OPTIONS = [
-  { key: 'eligible',   label: 'Eligible',   short: '✅ Eligible' },
-  { key: 'demolished', label: 'Demolished', short: '🏚 Demolished' }
+  { key: 'eligible',    label: 'Eligible',     short: '✅ Eligible' },
+  { key: 'notEligible', label: 'Not Eligible', short: '🚫 Not Eligible' },
+  { key: 'demolished',  label: 'Demolished',   short: '🏚 Demolished' }
 ];
 
 // DNR Managed Land isn't a rating category — it's a site condition shown as a fixed
@@ -570,7 +573,7 @@ let manualData = {};                      // shaard -> { name?, address?, listed
 let addDataOpenFor = null;                // shaard of the card whose Add Data form is currently expanded
 let duplicateOverrides = {};              // sorted "shaardA|shaardB" -> { a, b, status } — user-entered, survives re-buffer + reload
 let dupLinkOpenFor = null;                // shaard of the card whose manual-link form is currently expanded
-let statusOverrides = {};                 // shaard -> 'eligible' | 'demolished' — reviewer's own category call, survives re-buffer + reload
+let statusOverrides = {};                 // shaard -> 'eligible' | 'notEligible' | 'demolished' — reviewer's own category call, survives re-buffer + reload
 let mergeOverrides = {};                  // "shaardA|shaardB|…" -> 'split' — merge groups taken apart by hand, survives re-buffer + reload
 let selectedShaard = null;                // shaard of the marker/card currently showing the persistent selection ring
 let extentHistory = [];                   // [{ center: L.LatLng, zoom }] — every resting map view, oldest first
@@ -734,7 +737,7 @@ const Utility = {
     return 'other';
   },
   getRatingWeight(cat) {
-    const order = { outstanding: 1, eligible: 1.2, listed: 1.5, notable: 2, contributing: 3, "non-contributing": 4, demolished: 5, other: 99 };
+    const order = { outstanding: 1, eligible: 1.2, listed: 1.5, notable: 2, contributing: 3, "non-contributing": 4, notEligible: 4.5, demolished: 5, other: 99 };
     return order[cat] || 99;
   },
   getDistrictName(props) {
@@ -2667,6 +2670,7 @@ const EXPORT_GROUPS = [
   { key: 'selectBridge',     label: 'Select Bridges',           match: d => d.cat === 'selectBridge',                         collapsed: false },
   { key: 'contributing',     label: 'Contributing',             match: d => d.cat === 'contributing',                         collapsed: true },
   { key: 'non-contributing', label: 'Non-Contributing',         match: d => d.cat === 'non-contributing',                     collapsed: true },
+  { key: 'notEligible',      label: 'Not Eligible',             match: d => d.cat === 'notEligible',                          collapsed: true },
   { key: 'demolished',       label: 'Demolished',               match: d => d.cat === 'demolished',                           collapsed: true },
   { key: 'other',            label: 'Other',                    match: d => d.cat === 'other',                                collapsed: true },
   { key: 'nonSelectBridge',  label: 'Non-Select Bridges',       match: d => d.cat === 'nonSelectBridge',                      collapsed: false },
