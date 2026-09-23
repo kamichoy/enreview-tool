@@ -70,7 +70,7 @@ Click **📤 Export** to build a letter-ready list. Results are grouped into col
 
 County Survey points that fall inside an NR Historic District are left out of the export entirely (same reasoning as the **In Historic District** toggle above, but always applied here regardless of that toggle's state) — the district listing already covers them.
 
-A **confirmed duplicate** pair (see Results panel above) still exports as two separate rows rather than dropping one — safer than guessing which side to keep. Each row gets a note under it ("Confirmed duplicate of …") and its exported line cites the other record's ID in parentheses, e.g. `Oak Hill Cemetery, CR-1234 (confirmed duplicate of #123-456-7890)`.
+A **confirmed duplicate** pair (see Results panel above) still exports as two separate rows rather than dropping one — safer than guessing which side to keep. Each row gets a note under it ("Confirmed duplicate of …") and its exported line cites the other record's ID in parentheses, e.g. `Oak Hill Cemetery, CR-1234 (#123-456-7890)`.
 
 ## Good to know
 - **Reviewed checkmarks, Add Data entries, Eligible/Not Eligible/Demolished marks, and duplicate confirm/reject/link decisions are saved in your browser only** (localStorage), tied to this specific file/browser/computer. They are not shared with coworkers and won't survive clearing browser data or switching computers — export anything you need to keep.

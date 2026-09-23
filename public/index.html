@@ -813,7 +813,7 @@ const Utility = {
     const absorbed = d.mergeAbsorbed || [];
     const dupOther = (d.dupOf && d.dupStatus === 'confirmed' && !absorbed.includes(d.dupOf))
       ? globalTableData.find(x => x.shaard === d.dupOf) : null;
-    const dupNote = dupOther ? ` (confirmed duplicate of ${this.getExportId(dupOther) || dupOther.shaard})` : '';
+    const dupNote = dupOther ? ` (${this.getExportId(dupOther) || dupOther.shaard})` : '';
     // Eligibility determinations cite whatever IHSSI number the INDOT survey has
     // on file, if any — unlike other rows, a missing ID here isn't an oversight
     // to flag with a "[ID]" placeholder, so it's just dropped from the line.
