@@ -50,10 +50,6 @@
   .search-row button { background: var(--tool); color: white; border: none; border-radius: 6px; padding: 0 12px; cursor: pointer; font-size: 15px; }
   .search-row button:hover { background: var(--tool-dark); }
   .search-hint { font-size: 11px; color: var(--text-muted); margin-top: 6px; line-height: 1.4; }
-  .search-suggestions { display: none; position: absolute; top: calc(100% + 3px); left: 0; right: 34px; background: white; border: 1px solid var(--border); border-radius: 6px; box-shadow: 0 4px 14px rgba(0,0,0,0.12); z-index: 500; max-height: 220px; overflow-y: auto; }
-  .search-suggestion-item { padding: 7px 10px; font-size: 12.5px; cursor: pointer; border-bottom: 1px solid #f0f0f0; line-height: 1.35; }
-  .search-suggestion-item:last-child { border-bottom: none; }
-  .search-suggestion-item:hover { background: #f4effc; }
 
   /* Spatial filter */
   .btn { padding: 9px 14px; cursor: pointer; border: none; border-radius: 6px; font-weight: 600; font-size: 0.85em; transition: all 0.15s; display: inline-flex; align-items: center; justify-content: center; gap: 6px; width: 100%; }
@@ -287,11 +283,8 @@
         <h3>🔍 Search</h3>
         <div class="search-row">
           <input type="text" id="search-input" placeholder="Address, lat/lon, or ID..."
-                 oninput="Search.onInput(this.value)"
-                 onkeydown="if(event.key==='Enter'){Search.run();} else if(event.key==='Escape'){Search.hideSuggestions();}"
-                 onblur="setTimeout(() => Search.hideSuggestions(), 150)">
+                 onkeydown="if(event.key==='Enter'){Search.run();}">
           <button onclick="Search.run()">🔍</button>
-          <div id="search-suggestions" class="search-suggestions"></div>
         </div>
         <div class="search-hint">Also accepts HB-####, CR-####, NR-####, IHSSI ###-###-#####, NBI:#####, or DES:#######. Address search is limited to Indiana.</div>
       </div>
@@ -407,8 +400,10 @@
 
   <!-- Footer -->
   <footer class="app-footer">
-    <b>Disclaimer:</b> This is a personal project by Kami Cai, made for convenience only. It is not an official tool and is not affiliated with or endorsed by Indiana DNR, Indiana DNR-DHPA, Indiana DOT, or any other data provider. Data is pulled from their public map services and may be out of date or incomplete. Always confirm details with the original source before relying on them for a review.
+    <b>Disclaimer:</b> This is a personal project, made for convenience only. It is not an official tool and is not affiliated with or endorsed by Indiana DNR, Indiana DNR-DHPA, Indiana DOT, or any other data provider. Data is pulled from their public map services and may be out of date or incomplete. Always confirm details with the original source before relying on them for a review.
+    Address search by <a href="https://nominatim.openstreetmap.org/" target="_blank" rel="noopener">Nominatim</a>, data &copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors.
     Features are updated periodically, not on a fixed schedule. Last updated: September 22, 2026. ·
+    Built by Kami Cai · <a href="https://kami-cai.com" target="_blank" rel="noopener">kami-cai.com</a> ·
     <a href="https://github.com/kamichoy/EnReviewTool" target="_blank" rel="noopener">GitHub</a>
   </footer>
 </div>
@@ -578,8 +573,6 @@ let dupLinkOpenFor = null;                // shaard of the card whose manual-lin
 let statusOverrides = {};                 // shaard -> 'eligible' | 'demolished' — reviewer's own category call, survives re-buffer + reload
 let mergeOverrides = {};                  // "shaardA|shaardB|…" -> 'split' — merge groups taken apart by hand, survives re-buffer + reload
 let selectedShaard = null;                // shaard of the marker/card currently showing the persistent selection ring
-let searchSuggestTimer = null;             // debounce handle for the address-autocomplete dropdown
-let searchSuggestions = [];                // Nominatim results currently shown in the suggestions dropdown
 let extentHistory = [];                   // [{ center: L.LatLng, zoom }] — every resting map view, oldest first
 let extentIndex = -1;                     // current position in extentHistory (Previous/Next Extent move this)
 let suppressExtentRecord = false;         // true while Previous/Next Extent itself is moving the map
@@ -1041,7 +1034,7 @@ const Layers = {
     map.getPane('bufferPane').style.zIndex = 650;     // buffer circle sits here — above markers (600), districts/reference layers (400)
     map.getPane('bufferPane').style.pointerEvents = 'none'; // let clicks pass through to markers/map underneath
 
-osmLayer = L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '&copy; OpenStreetMap contributors' });
+osmLayer = L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors' });
 const indianaImagery = L.esri.imageMapLayer({ url: 'https://di-ingov.img.arcgis.com/arcgis/rest/services/DynamicWebMercator/Indiana_Current_Imagery/ImageServer', attribution: 'Indiana Geographic Information Office', pane: 'basemapPane' });
 const transportLabels = L.esri.tiledMapLayer({ url: 'https://server.arcgisonline.com/arcgis/rest/services/Reference/World_Transportation/MapServer', maxZoom: 19, maxNativeZoom: 17, pane: 'labelsPane', zIndex: 1 }); // roads & highways (bottom of labelsPane)
 const placeLabels = L.esri.tiledMapLayer({ url: 'https://server.arcgisonline.com/arcgis/rest/services/Reference/World_Boundaries_and_Places/MapServer', maxZoom: 19, pane: 'labelsPane', zIndex: 2 }); // city & county names — explicit zIndex forces this above transportLabels regardless of add order
@@ -1116,7 +1109,6 @@ imageryLayer.addTo(map); // default basemap: current imagery + street labels
 // =====================================================================
 const Search = {
   async run() {
-    this.hideSuggestions();
     const query = document.getElementById('search-input').value.trim();
     if (!query) return;
 
@@ -1140,22 +1132,6 @@ const Search = {
     return `https://nominatim.openstreetmap.org/search?format=json&countrycodes=us&viewbox=${INDIANA_VIEWBOX}&bounded=1&limit=${limit}&q=${encodeURIComponent(query)}`;
   },
 
-  // Debounced as-you-type suggestions. Skipped for ID-shaped or lat/lon queries —
-  // those go through tryIdLookup/coordinate parsing instead, never Nominatim.
-  onInput(value) {
-    clearTimeout(searchSuggestTimer);
-    const q = value.trim();
-    if (q.length < 3 || this.looksLikeId(q) || this.parseLatLon(q)) {
-      this.hideSuggestions();
-      return;
-    }
-    searchSuggestTimer = setTimeout(() => this.fetchSuggestions(q), 350);
-  },
-
-  looksLikeId(q) {
-    return /^(NBI:|DES:|HB-|CR-|NR-)/i.test(q) || /^\d{3}-\d{3}-\d+$/.test(q);
-  },
-
   // Accepts plain "lat, lon" (e.g. "39.77, -86.15") as well as degree-symbol/
   // compass-letter coordinates copy-pasted from Google Maps, e.g.
   // "40.486497°N, 085.950136°W" — those come with invisible bidi marks (U+200E/
@@ -1175,35 +1151,6 @@ const Search = {
     return [lat, lon];
   },
 
-  async fetchSuggestions(q) {
-    try {
-      const res = await fetch(this.nominatimUrl(q, 5));
-      const data = await res.json();
-      this.renderSuggestions(data);
-    } catch (e) { this.hideSuggestions(); }
-  },
-
-  renderSuggestions(results) {
-    const box = document.getElementById('search-suggestions');
-    if (!results.length) { this.hideSuggestions(); return; }
-    searchSuggestions = results;
-    box.innerHTML = results.map((r, i) => `<div class="search-suggestion-item" onmousedown="event.preventDefault(); Search.selectSuggestion(${i})">${Utility.escapeHtml(r.display_name)}</div>`).join('');
-    box.style.display = 'block';
-  },
-
-  selectSuggestion(i) {
-    const r = searchSuggestions[i];
-    if (!r) return;
-    document.getElementById('search-input').value = r.display_name;
-    this.hideSuggestions();
-    Buffer.setSearchPin([parseFloat(r.lat), parseFloat(r.lon)]);
-  },
-
-  hideSuggestions() {
-    const box = document.getElementById('search-suggestions');
-    if (box) { box.style.display = 'none'; box.innerHTML = ''; }
-    searchSuggestions = [];
-  },
 
   // Returns true if the query looked like a known ID format (whether or not a match
   // was found) — callers should NOT fall back to address geocoding in that case.
