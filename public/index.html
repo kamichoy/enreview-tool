@@ -49,6 +49,10 @@
   .search-row input:focus { border-color: var(--primary); }
   .search-row button { background: var(--tool); color: white; border: none; border-radius: 6px; padding: 0 12px; cursor: pointer; font-size: 15px; }
   .search-row button:hover { background: var(--tool-dark); }
+  .search-suggestions { display: none; position: absolute; top: calc(100% + 3px); left: 0; right: 34px; background: white; border: 1px solid var(--border); border-radius: 6px; box-shadow: 0 4px 14px rgba(0,0,0,0.12); z-index: 500; max-height: 220px; overflow-y: auto; }
+  .search-suggestion-item { padding: 7px 10px; font-size: 12.5px; cursor: pointer; border-bottom: 1px solid #f0f0f0; line-height: 1.35; }
+  .search-suggestion-item:last-child { border-bottom: none; }
+  .search-suggestion-item:hover, .search-suggestion-item.active { background: #f4effc; }
   .search-hint { font-size: 11px; color: var(--text-muted); margin-top: 6px; line-height: 1.4; }
 
   /* Spatial filter */
@@ -58,6 +62,12 @@
   .btn-set-location.active { background: var(--tool); color: white; }
   .btn-set-location:disabled { opacity: 0.4; cursor: not-allowed; background: white; }
   .buffer-mode-group { display: flex; flex-direction: column; gap: 6px; margin-bottom: 8px; }
+  /* Buffer Tool modes, two to a row; .full spans both columns */
+  .buffer-mode-title { font-size: 10.5px; text-transform: uppercase; letter-spacing: 0.05em; color: var(--text-muted); font-weight: 700; margin: 0 0 5px; }
+  .buffer-mode-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+  .buffer-mode-grid .btn { padding: 8px 4px; font-size: 0.8em; }
+  .buffer-mode-grid .full { grid-column: 1 / -1; }
+  .buffer-mode-divider { border-top: 1px dashed var(--border); margin: 12px 0 10px; }
   .btn-danger-outline { background: white; color: var(--danger); border: 1.5px solid var(--danger); }
   .btn-danger-outline:hover { background: #fdeeee; }
   .btn-purple-outline { background: white; color: var(--accent-purple); border: 1.5px solid var(--accent-purple); margin-bottom: 10px; }
@@ -283,9 +293,12 @@
       <div class="side-section">
         <h3>🔍 Search</h3>
         <div class="search-row">
-          <input type="text" id="search-input" placeholder="Address, lat/lon, or ID..."
-                 onkeydown="if(event.key==='Enter'){Search.run();}">
+          <input type="text" id="search-input" placeholder="Address, lat/lon, or ID..." autocomplete="off"
+                 oninput="Search.onInput(this.value)"
+                 onkeydown="Search.onKeyDown(event)"
+                 onblur="setTimeout(() => Search.hideSuggestions(), 150)">
           <button onclick="Search.run()">🔍</button>
+          <div id="search-suggestions" class="search-suggestions"></div>
         </div>
         <div class="search-hint">Also accepts HB-####, CR-####, NR-####, IHSSI ###-###-#####, NBI:#####, or DES:#######. Address search is limited to Indiana.</div>
       </div>
@@ -293,14 +306,13 @@
       <!-- Spatial Filter -->
       <div class="side-section">
         <h3>🎯 Buffer Tool</h3>
-        <div class="buffer-mode-group">
-          <button id="use-search-pin-btn" class="btn btn-set-location" onclick="Buffer.useSearchPin()" disabled>🔍 Use Search Result</button>
+        <!-- Modes that search around a point/shape — the radius below applies to these -->
+        <div class="buffer-mode-title">Around a point · with radius</div>
+        <div class="buffer-mode-grid">
+          <button id="use-search-pin-btn" class="btn btn-set-location full" onclick="Buffer.useSearchPin()" disabled>🔍 Use Search Result</button>
           <button id="set-location-btn" class="btn btn-set-location" onclick="Buffer.togglePinMode()">🖱️ Pin on Map</button>
-          <button id="draw-polygon-btn" class="btn btn-set-location" onclick="Buffer.togglePolygonMode()">⬠ Draw Polygon</button>
-          <button id="capture-extent-btn" class="btn btn-set-location" onclick="Buffer.captureExtent()">🗺️ Capture Map Extent</button>
+          <button id="draw-polygon-btn" class="btn btn-set-location" onclick="Buffer.togglePolygonMode()">📐 Draw Polygon</button>
         </div>
-        <div id="buffer-status" class="buffer-status">Search an address, pin the map, draw a polygon, or capture the current map view to set your area of interest.</div>
-
         <div class="radius-row">
           <input type="number" id="buffer-distance" value="1" min="0" step="any" oninput="Buffer.onRadiusChange()">
           <select id="buffer-unit" onchange="Buffer.onRadiusChange()">
@@ -310,8 +322,25 @@
           </select>
         </div>
 
+        <div class="buffer-mode-divider"></div>
+
+        <!-- Modes where the shape itself is the area — no radius -->
+        <div class="buffer-mode-title">Exact area · no radius</div>
+        <div class="buffer-mode-grid">
+          <button id="pick-parcel-btn" class="btn btn-set-location" onclick="Buffer.toggleParcelMode()">🏠 Pick Parcel</button>
+          <button id="draw-box-btn" class="btn btn-set-location" onclick="Buffer.toggleBoxMode()">🔲 Draw Box</button>
+          <button id="capture-extent-btn" class="btn btn-set-location full" onclick="Buffer.captureExtent()">🗺️ Capture Map Extent</button>
+        </div>
+
+        <div id="buffer-status" class="buffer-status">Search an address, pin the map, draw a polygon, pick a parcel, draw a box, or capture the current map view to set your area of interest.</div>
+
         <div class="buffer-summary">
           <div class="buffer-summary-row"><span class="label">Center</span><span class="value" id="summary-center">—</span></div>
+          <div id="summary-place" style="display:none;">
+            <div class="buffer-summary-row"><span class="label">City</span><span class="value" id="summary-city">—</span></div>
+            <div class="buffer-summary-row"><span class="label">Township</span><span class="value" id="summary-township">—</span></div>
+            <div class="buffer-summary-row"><span class="label">County</span><span class="value" id="summary-county">—</span></div>
+          </div>
           <div class="buffer-summary-row"><span class="label">Radius</span><span class="value" id="summary-radius">—</span></div>
           <div class="buffer-summary-row"><span class="label">Results</span><span class="value" id="summary-results">—</span></div>
         </div>
@@ -415,8 +444,9 @@
   <!-- Footer -->
   <footer class="app-footer">
     <b>Disclaimer:</b> This is a personal project, made for convenience only. It is not an official tool and is not affiliated with or endorsed by Indiana DNR, Indiana DNR-DHPA, Indiana DOT, or any other data provider. Data is pulled from their public map services and may be out of date or incomplete. Always confirm details with the original source before relying on them for a review.
+    Address suggestions, parcels, and city/township boundaries from the <a href="https://www.in.gov/gis/" target="_blank" rel="noopener">Indiana Geographic Information Office</a>.
     Address search by <a href="https://nominatim.openstreetmap.org/" target="_blank" rel="noopener">Nominatim</a>, data &copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors.
-    Features are updated periodically, not on a fixed schedule. Last updated: September 22, 2026. ·
+    Features are updated periodically, not on a fixed schedule. Last updated: December 25, 2026. ·
     Built by Kami Cai · <a href="https://kami-cai.com" target="_blank" rel="noopener">kami-cai.com</a> ·
     <a href="https://github.com/kamichoy/EnReviewTool" target="_blank" rel="noopener">GitHub</a>
   </footer>
@@ -549,6 +579,20 @@ const LAYER_DEFS = {
   managedLands:      { url: 'https://gisdata.in.gov/server/rest/services/Hosted/ManagedLands_DNR_Open/FeatureServer/0', label: 'DNR Managed Land', points: false, group: 'basemap', color: '#4caf50' }
 };
 
+// IGIO statewide parcel boundaries (county data via the Indiana Data Harvest) —
+// kept out of LAYER_DEFS on purpose: it's not a Live Layer or a result layer,
+// only the outline shown while picking a parcel and the source of the picked shape.
+const PARCEL_LAYER_URL = 'https://gisdata.in.gov/server/rest/services/Hosted/Parcel_Boundaries_of_Indiana_Current/FeatureServer/0';
+const PARCEL_OUTLINE_MIN_ZOOM = 16;
+// City / township / county for a single point (see PlaceLookup). Boundary layers
+// rather than the parcel's tax fields, so a pin on a road or river still resolves.
+const TOWNSHIP_LAYER_URL = 'https://gisdata.in.gov/server/rest/services/Hosted/Township_Boundaries_of_Indiana/FeatureServer/0';
+const MUNICIPALITY_LAYER_URL = 'https://gisdata.in.gov/server/rest/services/Hosted/Administrative_Boundaries_of_Indiana_Current/FeatureServer/0';
+// IGIO State Geocoder — Indiana addresses only, and (unlike Nominatim, whose usage
+// policy forbids it) built for as-you-type suggestions. Weak on bare place names
+// ("Lafayette" finds a Lafayette St), so a plain Enter still goes to Nominatim.
+const STATE_GEOCODER_URL = 'https://gisdata.in.gov/server/rest/services/Geocode/State_Geocoder_MultiRole_WGS84/GeocodeServer';
+
 const LAYER_GROUPS = {
   dhpa: Object.keys(LAYER_DEFS).filter(k => LAYER_DEFS[k].group === 'dhpa'),
   indot: Object.keys(LAYER_DEFS).filter(k => LAYER_DEFS[k].group === 'indot')
@@ -564,8 +608,19 @@ let searchPinLatLng = null;
 let isPolygonMode = false;
 let polygonPoints = [];
 let polygonPreviewLayer = null;
+let isParcelMode = false;
+let parcelOutlineLayer = null;            // light parcel lines, on the map only while picking a parcel
+let isBoxMode = false;
+let boxDrawStart = null;                  // L.LatLng where the current box drag began, null when not dragging
+let currentBufferLabel = '';              // what the fixed area is ('Captured Map View', 'Parcel …', 'Drawn Box') — extent mode only
+let searchSuggestTimer = null;            // debounce handle for the address-suggestion dropdown
+let searchSuggestToken = 0;               // bumps on every request/hide, so a slow answer for old text is dropped
+let searchSuggestions = [];               // State Geocoder suggestions currently shown in the dropdown
+let searchSuggestIndex = -1;              // keyboard-highlighted suggestion, -1 for none
+let currentPlace = null;                  // null | 'loading' | { city, township, county } — for a pin or picked parcel only
+let placeLookupToken = 0;                 // bumps on every new lookup/reset, so a slow answer for an old point is dropped
 let currentBufferCenter = null;
-let currentBufferMode = 'point';          // 'point' (circle around a location) | 'polygon' (true offset buffer around a sketch) | 'extent' (raw captured map view, no radius)
+let currentBufferMode = 'point';          // 'point' (circle around a location) | 'polygon' (true offset buffer around a sketch) | 'extent' (fixed area, no radius: captured map view, picked parcel, or drawn box)
 let currentBufferSketch = null;           // turf polygon (lon/lat) of the raw sketch, for polygon mode
 let currentBufferGeometry = null;         // turf-buffered polygon actually used to query + draw, for polygon mode
 let currentBufferRadiusMeters = 0;
@@ -1093,6 +1148,9 @@ const Layers = {
     map.createPane('maskPane');
     map.getPane('maskPane').style.zIndex = 380;       // covers everywhere outside Indiana — above imagery/labels, below data/markers
     map.getPane('maskPane').style.pointerEvents = 'none';
+    map.createPane('parcelPane');
+    map.getPane('parcelPane').style.zIndex = 390;     // parcel lines while picking — above the mask, below data layers
+    map.getPane('parcelPane').style.pointerEvents = 'none'; // the pick is a point query on map click, not a click on the line
     map.createPane('bufferPane');
     map.getPane('bufferPane').style.zIndex = 650;     // buffer circle sits here — above markers (600), districts/reference layers (400)
     map.getPane('bufferPane').style.pointerEvents = 'none'; // let clicks pass through to markers/map underneath
@@ -1122,11 +1180,27 @@ imageryLayer.addTo(map); // default basemap: current imagery + street labels
     bufferLayer = L.featureGroup().addTo(map);
     searchPinLayer = L.featureGroup().addTo(map);
     polygonPreviewLayer = L.featureGroup().addTo(map);
+    // Not added to the map here — Buffer.toggleParcelMode adds/removes it.
+    parcelOutlineLayer = L.esri.featureLayer({
+      url: PARCEL_LAYER_URL,
+      pane: 'parcelPane',
+      minZoom: PARCEL_OUTLINE_MIN_ZOOM,
+      fields: ['objectid'],
+      simplifyFactor: 0.5,
+      precision: 6,
+      attribution: 'Parcels: Indiana Geographic Information Office',
+      style: () => ({ color: '#ffd54f', weight: 1, opacity: 0.85, fill: false })
+    });
 
     map.on('click', e => {
       if (isBufferPinMode) Buffer.setCenter([e.latlng.lat, e.latlng.lng]);
       else if (isPolygonMode) Buffer.addPolygonPoint([e.latlng.lat, e.latlng.lng]);
+      else if (isParcelMode) Buffer.pickParcel(e.latlng);
     });
+    // Draw Box: press, drag, release. Map panning is off while the mode is on.
+    map.on('mousedown', e => { if (isBoxMode) Buffer.startBox(e.latlng); });
+    map.on('mousemove', e => { if (isBoxMode && boxDrawStart) Buffer.updateBox(e.latlng); });
+    map.on('mouseup', e => { if (isBoxMode && boxDrawStart) Buffer.finishBox(e.latlng); });
     map.on('zoomend', () => LiveLayers.updateAvailability());
     map.on('moveend', () => { Filters.updateAvailable(); ExtentHistory.record(); });
 
@@ -1172,6 +1246,7 @@ imageryLayer.addTo(map); // default basemap: current imagery + street labels
 // =====================================================================
 const Search = {
   async run() {
+    this.hideSuggestions();
     const query = document.getElementById('search-input').value.trim();
     if (!query) return;
 
@@ -1193,6 +1268,92 @@ const Search = {
   // the user remembers to type "Indiana" at the end every time.
   nominatimUrl(query, limit) {
     return `https://nominatim.openstreetmap.org/search?format=json&countrycodes=us&viewbox=${INDIANA_VIEWBOX}&bounded=1&limit=${limit}&q=${encodeURIComponent(query)}`;
+  },
+
+  // As-you-type address suggestions from the State Geocoder (see STATE_GEOCODER_URL),
+  // debounced. Skipped for ID-shaped or lat/lon text — those never geocode.
+  onInput(value) {
+    clearTimeout(searchSuggestTimer);
+    const q = value.trim();
+    if (q.length < 3 || this.looksLikeId(q) || this.parseLatLon(q)) {
+      this.hideSuggestions();
+      return;
+    }
+    searchSuggestTimer = setTimeout(() => this.fetchSuggestions(q), 300);
+  },
+
+  looksLikeId(q) {
+    return /^(NBI:|DES:|HB-|CR-|NR-)/i.test(q) || /^\d{3}-\d{3}-\d+$/.test(q);
+  },
+
+  async fetchSuggestions(q) {
+    const token = ++searchSuggestToken;
+    try {
+      const res = await fetch(`${STATE_GEOCODER_URL}/suggest?f=json&maxSuggestions=6&text=${encodeURIComponent(q)}`);
+      const data = await res.json();
+      if (token !== searchSuggestToken) return;  // newer text, or the box was closed
+      this.renderSuggestions(data.suggestions || []);
+    } catch (e) {
+      if (token === searchSuggestToken) this.hideSuggestions();
+    }
+  },
+
+  renderSuggestions(list) {
+    const box = document.getElementById('search-suggestions');
+    if (!list.length) { this.hideSuggestions(); return; }
+    searchSuggestions = list;
+    searchSuggestIndex = -1;
+    box.innerHTML = list.map((s, i) => `<div class="search-suggestion-item" onmousedown="event.preventDefault(); Search.selectSuggestion(${i})">${Utility.escapeHtml(s.text)}</div>`).join('');
+    box.style.display = 'block';
+  },
+
+  // ↑/↓ move through the suggestions; Enter picks the highlighted one, or runs a
+  // normal search (IDs, lat/lon, Nominatim) when none is highlighted.
+  onKeyDown(e) {
+    const count = searchSuggestions.length;
+    if (e.key === 'ArrowDown' && count) {
+      e.preventDefault();
+      this.highlightSuggestion(Math.min(searchSuggestIndex + 1, count - 1));
+    } else if (e.key === 'ArrowUp' && count) {
+      e.preventDefault();
+      this.highlightSuggestion(Math.max(searchSuggestIndex - 1, -1));
+    } else if (e.key === 'Enter') {
+      if (searchSuggestIndex >= 0) this.selectSuggestion(searchSuggestIndex);
+      else this.run();
+    } else if (e.key === 'Escape') {
+      this.hideSuggestions();
+    }
+  },
+
+  highlightSuggestion(i) {
+    searchSuggestIndex = i;
+    document.querySelectorAll('#search-suggestions .search-suggestion-item')
+      .forEach((el, j) => el.classList.toggle('active', j === i));
+  },
+
+  // magicKey ties the pick to the exact suggestion, so this resolves to that one
+  // address instead of re-geocoding the text from scratch.
+  async selectSuggestion(i) {
+    const s = searchSuggestions[i];
+    if (!s) return;
+    document.getElementById('search-input').value = s.text;
+    this.hideSuggestions();
+    try {
+      const res = await fetch(`${STATE_GEOCODER_URL}/findAddressCandidates?f=json&outSR=4326&maxLocations=1&SingleLine=${encodeURIComponent(s.text)}&magicKey=${encodeURIComponent(s.magicKey)}`);
+      const data = await res.json();
+      const c = data.candidates && data.candidates[0];
+      if (c) Buffer.setSearchPin([c.location.y, c.location.x]);
+      else alert('Could not locate that address.');
+    } catch (e) { alert('Search failed.'); }
+  },
+
+  hideSuggestions() {
+    clearTimeout(searchSuggestTimer);
+    searchSuggestToken++;
+    searchSuggestions = [];
+    searchSuggestIndex = -1;
+    const box = document.getElementById('search-suggestions');
+    if (box) { box.style.display = 'none'; box.innerHTML = ''; }
   },
 
   // Accepts plain "lat, lon" (e.g. "39.77, -86.15") as well as degree-symbol/
@@ -1351,6 +1512,55 @@ const Search = {
 };
 
 // =====================================================================
+// PLACE LOOKUP — city / township / county under a single point, shown in the
+// buffer summary for Pin on Map / Use Search Result and Pick Parcel. Polygon,
+// box and map-view areas can span several, so they don't get one.
+// =====================================================================
+const PlaceLookup = {
+  pointQuery(url, latlng) {
+    return new Promise(resolve => {
+      L.esri.query({ url }).intersects(L.latLng(latlng)).returnGeometry(false).run((err, fc) => {
+        resolve(!err && fc && fc.features && fc.features.length ? fc.features[0].properties : null);
+      });
+    });
+  },
+
+  async show(latlng) {
+    const token = ++placeLookupToken;
+    currentPlace = 'loading';
+    this.render();
+    const [twp, muni] = await Promise.all([
+      this.pointQuery(TOWNSHIP_LAYER_URL, latlng),
+      this.pointQuery(MUNICIPALITY_LAYER_URL, latlng)
+    ]);
+    if (token !== placeLookupToken) return;  // the area changed while this was out
+    const county = twp && twp.cnty_name ? `${twp.cnty_name} County` : (muni && muni.county) || '';
+    currentPlace = {
+      // No incorporated city/town there — but only say so if the lookup itself answered.
+      city: muni ? muni.inc_muni : (twp ? 'Unincorporated' : ''),
+      township: twp && twp.mcd_name ? `${twp.mcd_name} Township` : '',
+      county
+    };
+    this.render();
+  },
+
+  reset() {
+    placeLookupToken++;
+    currentPlace = null;
+    this.render();
+  },
+
+  render() {
+    document.getElementById('summary-place').style.display = currentPlace ? 'block' : 'none';
+    if (!currentPlace) return;
+    const p = currentPlace === 'loading' ? { city: '…', township: '…', county: '…' } : currentPlace;
+    document.getElementById('summary-city').innerText = p.city || '—';
+    document.getElementById('summary-township').innerText = p.township || '—';
+    document.getElementById('summary-county').innerText = p.county || '—';
+  }
+};
+
+// =====================================================================
 // BUFFER
 // =====================================================================
 const Buffer = {
@@ -1369,29 +1579,140 @@ const Buffer = {
     return !!currentBufferCenter;
   },
 
+  // Only one map-click mode (pin / polygon / parcel / box) can be on at a time —
+  // turns off every active one except `keep`.
+  exitModes(keep) {
+    if (keep !== 'pin' && isBufferPinMode) this.togglePinMode();
+    if (keep !== 'polygon' && isPolygonMode) this.cancelPolygonMode();
+    if (keep !== 'parcel' && isParcelMode) this.cancelParcelMode();
+    if (keep !== 'box' && isBoxMode) this.cancelBoxMode();
+  },
+
+  // A fixed area with no radius — the captured map view, a picked parcel, or a
+  // drawn box. All three query exactly the shape given (extent mode).
+  async setFixedArea(geometry, label, status) {
+    currentBufferMode = 'extent';
+    currentBufferSketch = null;
+    currentBufferCenter = null;
+    currentBufferGeometry = geometry;
+    currentBufferLabel = label;
+    PlaceLookup.reset();
+    document.getElementById('buffer-status').innerText = status;
+    await this.fetch();
+  },
+
+  bboxRing(west, south, east, north) {
+    return [[west, south], [east, south], [east, north], [west, north], [west, south]];
+  },
+
   // Uses the current map view itself as the area of interest — no radius, no
   // sketch, just whatever's on screen right now. A fourth way to set the buffer
   // alongside search/pin/polygon, for "I've panned to the area I care about."
   async captureExtent() {
     if (!map) return;
-    if (isBufferPinMode) this.togglePinMode();
-    if (isPolygonMode) this.cancelPolygonMode();
+    this.exitModes();
     const b = map.getBounds();
-    const ring = [
-      [b.getWest(), b.getSouth()], [b.getEast(), b.getSouth()],
-      [b.getEast(), b.getNorth()], [b.getWest(), b.getNorth()],
-      [b.getWest(), b.getSouth()]
-    ];
-    currentBufferMode = 'extent';
-    currentBufferSketch = null;
-    currentBufferCenter = null;
-    currentBufferGeometry = turf.polygon([ring]);
-    document.getElementById('buffer-status').innerText = 'Map view captured.';
-    await this.fetch();
+    const ring = this.bboxRing(b.getWest(), b.getSouth(), b.getEast(), b.getNorth());
+    await this.setFixedArea(turf.polygon([ring]), 'Captured Map View', 'Map view captured.');
+  },
+
+  // Pick Parcel — "is there anything on this one property?" Shows light parcel
+  // lines, and a click looks up the parcel under it; the search area is then
+  // exactly that parcel's boundary, no radius.
+  toggleParcelMode() {
+    if (isParcelMode) { this.cancelParcelMode(); return; }
+    this.exitModes('parcel');
+    isParcelMode = true;
+    this.setOverlayInteractive(false);
+    parcelOutlineLayer.addTo(map);
+    document.getElementById('pick-parcel-btn').classList.add('active');
+    document.getElementById('map').classList.add('crosshair-cursor-enabled');
+    document.getElementById('buffer-status').innerText = map.getZoom() >= PARCEL_OUTLINE_MIN_ZOOM
+      ? 'Click inside a parcel to search just that parcel.'
+      : `Click inside a parcel to search just that parcel. Zoom to ${PARCEL_OUTLINE_MIN_ZOOM}+ to see parcel lines.`;
+  },
+
+  cancelParcelMode() {
+    isParcelMode = false;
+    this.setOverlayInteractive(true);
+    if (map.hasLayer(parcelOutlineLayer)) map.removeLayer(parcelOutlineLayer);
+    document.getElementById('pick-parcel-btn').classList.remove('active');
+    document.getElementById('map').classList.remove('crosshair-cursor-enabled');
+  },
+
+  pickParcel(latlng) {
+    const statusEl = document.getElementById('buffer-status');
+    statusEl.innerText = 'Looking up parcel…';
+    L.esri.query({ url: PARCEL_LAYER_URL }).intersects(latlng).run((err, fc) => {
+      if (!isParcelMode) return;  // mode was turned off while the lookup was out
+      const feature = !err && fc && fc.features && fc.features[0];
+      if (!feature) {
+        statusEl.innerText = err ? 'Parcel lookup failed — try again.' : 'No parcel found there — try clicking inside a parcel.';
+        return;
+      }
+      this.cancelParcelMode();
+      const p = feature.properties;
+      const id = p.parcel_id || p.state_parcel_id || '';
+      const address = [p.prop_add, p.prop_city].filter(Boolean).join(', ');
+      this.setFixedArea(
+        turf.feature(feature.geometry),
+        id ? `Parcel ${id}` : 'Parcel',
+        `Parcel set${id ? `: ${id}` : ''}${address ? ` (${address})` : ''}.`
+      );
+      PlaceLookup.show(latlng);  // after setFixedArea, which resets it
+    });
+  },
+
+  // Draw Box — press, drag, release, like a screenshot crop. Panning is off while
+  // the mode is on so the drag draws instead of moving the map.
+  toggleBoxMode() {
+    if (isBoxMode) { this.cancelBoxMode(); return; }
+    this.exitModes('box');
+    isBoxMode = true;
+    map.dragging.disable();
+    this.setOverlayInteractive(false);
+    document.getElementById('draw-box-btn').classList.add('active');
+    document.getElementById('map').classList.add('crosshair-cursor-enabled');
+    document.getElementById('buffer-status').innerText = 'Press and drag on the map to draw a box.';
+  },
+
+  cancelBoxMode() {
+    isBoxMode = false;
+    boxDrawStart = null;
+    polygonPreviewLayer.clearLayers();
+    map.dragging.enable();
+    this.setOverlayInteractive(true);
+    document.getElementById('draw-box-btn').classList.remove('active');
+    document.getElementById('map').classList.remove('crosshair-cursor-enabled');
+  },
+
+  startBox(latlng) {
+    boxDrawStart = latlng;
+    polygonPreviewLayer.clearLayers();
+    L.rectangle(L.latLngBounds(latlng, latlng), { color: '#0b9e3f', weight: 2, dashArray: '4,4', fillOpacity: 0.08, interactive: false }).addTo(polygonPreviewLayer);
+  },
+
+  updateBox(latlng) {
+    const rect = polygonPreviewLayer.getLayers()[0];
+    if (rect) rect.setBounds(L.latLngBounds(boxDrawStart, latlng));
+  },
+
+  finishBox(latlng) {
+    const start = boxDrawStart;
+    boxDrawStart = null;
+    // A plain click (or a tiny wobble) isn't a box — stay in the mode and wait for a real drag.
+    if (map.latLngToContainerPoint(start).distanceTo(map.latLngToContainerPoint(latlng)) < 6) {
+      polygonPreviewLayer.clearLayers();
+      return;
+    }
+    this.cancelBoxMode();
+    const b = L.latLngBounds(start, latlng);
+    const ring = this.bboxRing(b.getWest(), b.getSouth(), b.getEast(), b.getNorth());
+    this.setFixedArea(turf.polygon([ring]), 'Drawn Box', 'Box set.');
   },
 
   togglePinMode() {
-    if (isPolygonMode) this.cancelPolygonMode();
+    if (!isBufferPinMode) this.exitModes('pin');
     isBufferPinMode = !isBufferPinMode;
     const btn = document.getElementById('set-location-btn');
     const mapEl = document.getElementById('map');
@@ -1408,8 +1729,7 @@ const Buffer = {
   // Drops a plain location pin from search — does NOT touch the buffer center.
   // popupHtml is optional — ID lookups pass one to confirm which record matched.
   setSearchPin(latlng, popupHtml) {
-    if (isBufferPinMode) this.togglePinMode();
-    if (isPolygonMode) this.cancelPolygonMode();
+    this.exitModes();
     searchPinLatLng = latlng;
     searchPinLayer.clearLayers();
     const marker = L.marker(latlng, { icon: Markers.createSearchPinIcon() }).addTo(searchPinLayer);
@@ -1430,7 +1750,7 @@ const Buffer = {
 
   togglePolygonMode() {
     if (isPolygonMode) { this.finishPolygon(); return; }
-    if (isBufferPinMode) this.togglePinMode();
+    this.exitModes('polygon');
     isPolygonMode = true;
     polygonPoints = [];
     polygonPreviewLayer.clearLayers();
@@ -1447,7 +1767,7 @@ const Buffer = {
     polygonPreviewLayer.clearLayers();
     this.setOverlayInteractive(true);
     const btn = document.getElementById('draw-polygon-btn');
-    btn.classList.remove('active'); btn.innerText = '⬠ Draw Polygon';
+    btn.classList.remove('active'); btn.innerText = '📐 Draw Polygon';
     document.getElementById('map').classList.remove('crosshair-cursor-enabled');
   },
 
@@ -1468,7 +1788,7 @@ const Buffer = {
     polygonPreviewLayer.clearLayers();
     this.setOverlayInteractive(true);
     const btn = document.getElementById('draw-polygon-btn');
-    btn.classList.remove('active'); btn.innerText = '⬠ Draw Polygon';
+    btn.classList.remove('active'); btn.innerText = '📐 Draw Polygon';
     document.getElementById('map').classList.remove('crosshair-cursor-enabled');
 
     const ring = polygonPoints.map(p => [p[1], p[0]]); // Leaflet [lat,lon] -> GeoJSON [lon,lat]
@@ -1476,6 +1796,7 @@ const Buffer = {
     currentBufferMode = 'polygon';
     currentBufferSketch = turf.polygon([ring]);
     currentBufferCenter = null;
+    PlaceLookup.reset();
     document.getElementById('buffer-status').innerText = 'Polygon set.';
     this.fetch();
   },
@@ -1485,6 +1806,7 @@ const Buffer = {
     currentBufferSketch = null;
     currentBufferGeometry = null;
     currentBufferCenter = latlng;
+    PlaceLookup.show(latlng);
     map.setView(latlng, 15);
     document.getElementById('buffer-status').innerText = 'Location set.';
     if (isBufferPinMode) this.togglePinMode();
@@ -1758,7 +2080,7 @@ const Buffer = {
     if (currentBufferMode === 'polygon' && currentBufferSketch) {
       centerEl.innerText = `Polygon (${currentBufferSketch.geometry.coordinates[0].length - 1} pts)`;
     } else if (currentBufferMode === 'extent' && currentBufferGeometry) {
-      centerEl.innerText = 'Captured Map View';
+      centerEl.innerText = currentBufferLabel || 'Captured Map View';
     } else if (currentBufferCenter) {
       centerEl.innerText = `${currentBufferCenter[0].toFixed(4)}, ${currentBufferCenter[1].toFixed(4)}`;
     } else {
@@ -1782,14 +2104,15 @@ const Buffer = {
     bufferLayer.clearLayers(); districtLayer.clearLayers(); indotResultLayer.clearLayers(); managedLandsLayer.clearLayers();
     globalTableData = []; liveDistrictFeatures = []; globalManagedLands = []; markerRegistry = {}; rowRegistry = {};
     boundaryRegistry = {}; boundaryBaseStyle = {}; selectedShaard = null;
-    if (isBufferPinMode) this.togglePinMode();
-    if (isPolygonMode) this.cancelPolygonMode();
+    currentBufferLabel = '';
+    PlaceLookup.reset();
+    this.exitModes();
     ManagedLandNotice.render();
   },
 
   clear() {
     this.clearResults();
-    document.getElementById('buffer-status').innerText = 'Search an address, pin the map, draw a polygon, or capture the current map view to set your area of interest.';
+    document.getElementById('buffer-status').innerText = 'Search an address, pin the map, draw a polygon, pick a parcel, draw a box, or capture the current map view to set your area of interest.';
     document.getElementById('search-input').value = '';
     searchPinLatLng = null;
     searchPinLayer.clearLayers();
