@@ -1,4 +1,4 @@
-# EnReview Dashboard
+# EnReview Tool
 
 A single-file web app for reviewing historic properties (buildings, bridges, cemeteries, National Register sites/districts) near a project location in Indiana. It pulls live data from DNR and INDOT GIS services and helps you build a reviewed property list.
 
@@ -85,7 +85,7 @@ A **confirmed duplicate** pair (see Results panel above) still exports as two se
 ## Good to know
 - **Reviewed checkmarks, Add Data entries, Eligible/Not Eligible/Demolished marks, and duplicate confirm/reject/link decisions are saved in your browser only** (localStorage), tied to this specific file/browser/computer. They are not shared with coworkers and won't survive clearing browser data or switching computers — use **My Data → Export Backup** to keep a copy or move it to another computer.
 - Address search only works within Indiana.
-- All property/GIS data is fetched live — nothing is stored in this repo, so the dashboard always reflects current DHPA/INDOT records.
+- All property/GIS data is fetched live — nothing is stored in this repo, so the tool always reflects current DHPA/INDOT records.
 
 ## Which file do I open?
 
