@@ -114,6 +114,8 @@
   .main-col { flex: 1; display: flex; flex-direction: column; min-width: 0; }
   #map { flex: 1; min-height: 0; background: #e5e3df; }
   .leaflet-container.crosshair-cursor-enabled { cursor: crosshair !important; }
+  /* Pick Street View — clicks go through dots and boundaries to the map itself */
+  .leaflet-container.sv-picking .leaflet-interactive { pointer-events: none !important; }
 
   /* ---------------- RESULTS PANEL (right side, mirrors the sidebar) ---------------- */
   .results-resizer { width: 6px; flex: 0 0 6px; cursor: col-resize; background: transparent; position: relative; z-index: 10; }
@@ -233,6 +235,7 @@
      buttons in the same corner; .leaflet-bar a already supplies the base
      26x26 button look, this just sizes the emoji/glyphs and adds a disabled state. */
   .extent-btn { font-size: 14px; }
+  .extent-btn.active { background: #ffdd00; }
   .extent-btn.extent-disabled { opacity: 0.35; pointer-events: none; cursor: default; }
 
   /* Marker highlight — static rings, not an animated pulse (a scaling/animating
@@ -612,6 +615,8 @@ let polygonPreviewLayer = null;
 let isParcelMode = false;
 let parcelOutlineLayer = null;            // light parcel lines, on the map only while picking a parcel
 let isBoxMode = false;
+let isStreetViewMode = false;
+let streetViewPrevStatus = '';            // status line to put back when Pick Street View ends
 let boxDrawStart = null;                  // L.LatLng where the current box drag began, null when not dragging
 let currentBufferLabel = '';              // what the fixed area is ('Captured Map View', 'Parcel …', 'Drawn Box') — extent mode only
 let searchSuggestTimer = null;            // debounce handle for the address-suggestion dropdown
@@ -1132,6 +1137,23 @@ const ExtentControl = L.Control.extend({
   }
 });
 
+// Pick Street View — one click on the map opens Street View there, then the mode
+// turns itself off. Only a look: the search area and results are left alone.
+const StreetViewControl = L.Control.extend({
+  options: { position: 'topleft' },
+  onAdd() {
+    const container = L.DomUtil.create('div', 'leaflet-bar leaflet-control');
+    const btn = L.DomUtil.create('a', 'extent-btn', container);
+    btn.id = 'pick-sv-btn';
+    btn.href = '#';
+    btn.title = 'Pick Street View — click, then click a spot on the map';
+    btn.innerHTML = '🧍';
+    L.DomEvent.disableClickPropagation(container);
+    L.DomEvent.on(btn, 'click', L.DomEvent.stop).on(btn, 'click', () => Buffer.toggleStreetViewMode());
+    return container;
+  }
+});
+
 // =====================================================================
 // MAP + LAYERS
 // =====================================================================
@@ -1197,6 +1219,10 @@ imageryLayer.addTo(map); // default basemap: current imagery + street labels
       if (isBufferPinMode) Buffer.setCenter([e.latlng.lat, e.latlng.lng]);
       else if (isPolygonMode) Buffer.addPolygonPoint([e.latlng.lat, e.latlng.lng]);
       else if (isParcelMode) Buffer.pickParcel(e.latlng);
+      else if (isStreetViewMode) {
+        Buffer.cancelStreetViewMode();
+        Utility.openStreetView(e.latlng.lat, e.latlng.lng);
+      }
     });
     // Draw Box: press, drag, release. Map panning is off while the mode is on.
     map.on('mousedown', e => { if (isBoxMode) Buffer.startBox(e.latlng); });
@@ -1206,6 +1232,7 @@ imageryLayer.addTo(map); // default basemap: current imagery + street labels
     map.on('moveend', () => { Filters.updateAvailable(); ExtentHistory.record(); });
 
     new ExtentControl().addTo(map);
+    new StreetViewControl().addTo(map);
     ExtentHistory.record(); // seed history with the initial view so Home/Back have a starting point
   },
 
@@ -1583,13 +1610,34 @@ const Buffer = {
     return !!currentBufferCenter;
   },
 
-  // Only one map-click mode (pin / polygon / parcel / box) can be on at a time —
+  // Only one map-click mode (pin / polygon / parcel / box / street view) can be on at a time —
   // turns off every active one except `keep`.
   exitModes(keep) {
     if (keep !== 'pin' && isBufferPinMode) this.togglePinMode();
     if (keep !== 'polygon' && isPolygonMode) this.cancelPolygonMode();
     if (keep !== 'parcel' && isParcelMode) this.cancelParcelMode();
     if (keep !== 'box' && isBoxMode) this.cancelBoxMode();
+    if (keep !== 'streetview' && isStreetViewMode) this.cancelStreetViewMode();
+  },
+
+  toggleStreetViewMode() {
+    if (isStreetViewMode) { this.cancelStreetViewMode(); return; }
+    const statusEl = document.getElementById('buffer-status');
+    // A mode that's being cut short leaves its own instructions behind — don't bring those back.
+    const midMode = isBufferPinMode || isPolygonMode || isParcelMode || isBoxMode;
+    this.exitModes('streetview');
+    isStreetViewMode = true;
+    streetViewPrevStatus = midMode ? '' : statusEl.innerText;
+    statusEl.innerText = 'Click a spot on the map to open Street View there.';
+    document.getElementById('pick-sv-btn').classList.add('active');
+    document.getElementById('map').classList.add('crosshair-cursor-enabled', 'sv-picking');
+  },
+
+  cancelStreetViewMode() {
+    isStreetViewMode = false;
+    document.getElementById('buffer-status').innerText = streetViewPrevStatus;
+    document.getElementById('pick-sv-btn').classList.remove('active');
+    document.getElementById('map').classList.remove('crosshair-cursor-enabled', 'sv-picking');
   },
 
   // A fixed area with no radius — the captured map view, a picked parcel, or a
@@ -2053,7 +2101,7 @@ const Buffer = {
   drawDistrictBoundary(f, row) {
     const baseStyle = { color: '#333', fillColor: '#9af0e9', fillOpacity: 0.3, weight: 1.5 };
     const boundary = L.geoJSON(f, { interactive: true, style: baseStyle })
-      .bindPopup(`<div style="font-size:13px;"><strong>${Utility.escapeHtml(row.shaard)}</strong><br>${Utility.escapeHtml(row.name)}<br><br><div class="check-btn-group"><button class="check-btn" style="padding:4px 8px; font-size:11px;" onclick="Utility.openShaardTab('${Utility.getShaardUrl(row.shaard)}')">SHAARD</button><button class="check-btn check-btn-sv" style="padding:4px 8px; font-size:11px;" onclick="Utility.openStreetView(${row.lat}, ${row.lon})">Street View</button></div></div>`)
+      .bindPopup(`<div style="font-size:13px;"><strong>${Utility.escapeHtml(row.shaard)}</strong><br>${Utility.escapeHtml(row.name)}<br><br><div class="check-btn-group"><button class="check-btn" style="padding:4px 8px; font-size:11px;" onclick="Utility.openShaardTab('${Utility.getShaardUrl(row.shaard)}')">SHAARD</button></div></div>`)
       .addTo(districtLayer);
     boundary.on('click', () => {
       Markers.select(row.shaard);
@@ -2705,6 +2753,10 @@ const Table = {
     // determination label instead for INDOT boundary rows.
     const displayId = isIndotBoundary ? CAT_LABELS[d.cat] : d.shaard;
 
+    // Areas have no one spot to look at — Pick Street View on the map covers those.
+    const svBtn = isIndotBoundary || d.type === 'nrDistricts' ? ''
+      : `<button class="check-btn check-btn-sv" onclick="event.stopPropagation(); Utility.openStreetView(${d.lat}, ${d.lon})">Street View</button>`;
+
     const dupTagClass = d.confirmedDupTag ? `dup-tag-${d.confirmedDupTag}` : '';
     return `<div class="result-card cat-${d.cat} type-${d.type} ${dupTagClass} ${d.inDist ? 'in-district-item' : ''} ${d.reviewed ? 'reviewed-row' : ''}" data-shaard="${d.shaard}"                  onmouseenter="Markers.highlight('${d.shaard}')" onmouseleave="Markers.unhighlight('${d.shaard}')"
                   onclick="Table.focusRow(event, '${d.shaard}')">
@@ -2717,7 +2769,7 @@ const Table = {
         <div class="result-actions">
           <div class="check-btn-group">
             ${d.url ? `<button class="check-btn" onclick="event.stopPropagation(); Utility.openShaardTab(${urlArg})">SHAARD</button>` : ''}
-            <button class="check-btn check-btn-sv" onclick="event.stopPropagation(); Utility.openStreetView(${d.lat}, ${d.lon})">Street View</button>
+            ${svBtn}
           </div>
         </div>
         ${Table.addDataBlock(d)}
@@ -2986,7 +3038,8 @@ const Table = {
                      : `${Utility.escapeHtml(d.name)}<br>`;
     const popupDup = (d.dupOf && d.dupStatus !== 'rejected') ? `Duplicate: <span class="dup-tag ${d.dupStatus === 'confirmed' ? 'dup-confirmed' : ''}">${Utility.escapeHtml(d.dupOf)}</span><br>` : '';
     const shaardBtn = d.url ? `<button class="check-btn" style="padding:4px 8px; font-size:11px;" onclick="Utility.openShaardTab(${urlArg})">SHAARD</button>` : '';
-    marker.bindPopup(`<div style="font-size:13px;"><strong>${Utility.escapeHtml(displayId)}</strong><br>${popupBody}${popupRating}${d.inDist ? `District: <span class="district-tag">${Utility.escapeHtml(d.inDist)}</span><br>` : ''}${popupDup}<br><div class="check-btn-group">${shaardBtn}<button class="check-btn check-btn-sv" style="padding:4px 8px; font-size:11px;" onclick="Utility.openStreetView(${d.lat}, ${d.lon})">Street View</button></div></div>`);
+    const svBtn = isIndotBoundary ? '' : `<button class="check-btn check-btn-sv" style="padding:4px 8px; font-size:11px;" onclick="Utility.openStreetView(${d.lat}, ${d.lon})">Street View</button>`;
+    marker.bindPopup(`<div style="font-size:13px;"><strong>${Utility.escapeHtml(displayId)}</strong><br>${popupBody}${popupRating}${d.inDist ? `District: <span class="district-tag">${Utility.escapeHtml(d.inDist)}</span><br>` : ''}${popupDup}<br><div class="check-btn-group">${shaardBtn}${svBtn}</div></div>`);
     // Mirrors Table.focusRow's card->map direction: clicking a marker rings + scrolls
     // the matching card into view, on top of Leaflet's own default popup toggle.
     marker.on('click', () => {
