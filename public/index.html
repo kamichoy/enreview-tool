@@ -340,6 +340,7 @@
             <div class="buffer-summary-row"><span class="label">City</span><span class="value" id="summary-city">—</span></div>
             <div class="buffer-summary-row"><span class="label">Township</span><span class="value" id="summary-township">—</span></div>
             <div class="buffer-summary-row"><span class="label">County</span><span class="value" id="summary-county">—</span></div>
+            <div class="buffer-summary-row"><span class="label">Street View</span><button id="summary-sv-btn" class="check-btn check-btn-sv">Open</button></div>
           </div>
           <div class="buffer-summary-row"><span class="label">Radius</span><span class="value" id="summary-radius">—</span></div>
           <div class="buffer-summary-row"><span class="label">Results</span><span class="value" id="summary-results">—</span></div>
@@ -1528,6 +1529,9 @@ const PlaceLookup = {
   async show(latlng) {
     const token = ++placeLookupToken;
     currentPlace = 'loading';
+    // Opens at the exact point clicked, so clicking near the road picks that frontage.
+    const { lat, lng } = L.latLng(latlng);
+    document.getElementById('summary-sv-btn').onclick = () => Utility.openStreetView(lat, lng);
     this.render();
     const [twp, muni] = await Promise.all([
       this.pointQuery(TOWNSHIP_LAYER_URL, latlng),
