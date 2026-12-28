@@ -54,6 +54,7 @@
   .search-suggestion-item:last-child { border-bottom: none; }
   .search-suggestion-item:hover, .search-suggestion-item.active { background: #f4effc; }
   .search-hint { font-size: 11px; color: var(--text-muted); margin-top: 6px; line-height: 1.4; }
+  .live-layer-hint { margin: 0 0 4px 24px; }
 
   /* Spatial filter */
   .btn { padding: 9px 14px; cursor: pointer; border: none; border-radius: 6px; font-weight: 600; font-size: 0.85em; transition: all 0.15s; display: inline-flex; align-items: center; justify-content: center; gap: 6px; width: 100%; }
@@ -354,10 +355,9 @@
           <button id="pick-parcel-btn" class="btn btn-set-location" onclick="Buffer.toggleParcelMode()">🏠 Pick Parcel</button>
           <button id="draw-box-btn" class="btn btn-set-location" onclick="Buffer.toggleBoxMode()">🔲 Draw Box</button>
           <button id="capture-extent-btn" class="btn btn-set-location full" onclick="Buffer.captureExtent()">🗺️ Capture Map Extent</button>
-          <button id="pick-ape-btn" class="btn btn-set-location full" onclick="Buffer.showApes()">🚧 Pick INDOT APE</button>
         </div>
 
-        <div id="buffer-status" class="buffer-status">Search an address, pin the map, draw a polygon, pick a parcel or an INDOT APE, draw a box, or capture the current map view to set your area of interest.</div>
+        <div id="buffer-status" class="buffer-status">Search an address, pin the map, draw a polygon, pick a parcel, draw a box, or capture the current map view to set your area of interest.</div>
 
         <div class="buffer-summary">
           <div class="buffer-summary-row"><span class="label">Center</span><span class="value" id="summary-center">—</span></div>
@@ -1676,16 +1676,6 @@ const Buffer = {
     await this.fetch();
   },
 
-  // Pick INDOT APE — not a click mode of its own: it turns the APE layer on and says what
-  // to do next. The search itself starts from the button in the APE's popup (useApe).
-  showApes() {
-    this.exitModes();
-    const cb = document.getElementById('live-ape');
-    if (!cb.checked) { cb.checked = true; LiveLayers.toggle('ape'); }
-    document.getElementById('buffer-status').innerText = (map.getZoom() >= MIN_LIVE_ZOOM ? '' : `Zoom to ${MIN_LIVE_ZOOM}+ to see APEs. `)
-      + 'Click a red APE outline or inside it, then "Search This APE" in the popup.';
-  },
-
   // "Search This APE" in an APE's popup — the search area is exactly that APE.
   useApe(id) {
     const layer = liveLayers.ape.getFeature(id);
@@ -2203,7 +2193,7 @@ const Buffer = {
 
   clear() {
     this.clearResults();
-    document.getElementById('buffer-status').innerText = 'Search an address, pin the map, draw a polygon, pick a parcel or an INDOT APE, draw a box, or capture the current map view to set your area of interest.';
+    document.getElementById('buffer-status').innerText = 'Search an address, pin the map, draw a polygon, pick a parcel, draw a box, or capture the current map view to set your area of interest.';
     document.getElementById('search-input').value = '';
     searchPinLatLng = null;
     searchPinLayer.clearLayers();
@@ -2231,7 +2221,7 @@ const LiveLayers = {
         return `<div class="live-layer-row">
           <input type="checkbox" id="live-${key}" onchange="LiveLayers.toggle('${key}')">
           <label for="live-${key}">${emoji} ${def.label}</label>
-        </div>`;
+        </div>${key === 'ape' ? '<div class="search-hint live-layer-hint">Click an APE on the map to search only inside it.</div>' : ''}`;
       }).join('');
     };
     renderGroup('live-layers-list-dhpa', LAYER_GROUPS.dhpa);
@@ -3742,12 +3732,12 @@ const PanelResizer = {
 const TOUR_EXAMPLE = { address: '1301 Woodland Ave, West Lafayette', latlng: [40.438605, -86.916595], distance: '0.25', unit: 'Miles', shaard: 'NR-1088' };
 const TOUR_STEPS = [
   { el: '.search-row', text: '<b>1. Find the place.</b> Type an address, coordinates, or a survey ID. This example is Samara, a Frank Lloyd Wright house in West Lafayette.' },
-  { el: ['#use-search-pin-btn', '.radius-row'], text: '<b>2. Set the search area.</b> Use Search Result puts the address in the center. The radius here is 0.25 mile. The buttons below are other ways to set the area, such as one parcel, a box, or an INDOT APE.' },
+  { el: ['#use-search-pin-btn', '.radius-row'], text: '<b>2. Set the search area.</b> Use Search Result puts the address in the center. The radius here is 0.25 mile. The buttons below are other ways to set the area, such as one parcel or a box.' },
   { el: '#dashboard', wait: true, text: '<b>3. Read the results.</b> Each card is a historic property in the area. The colored label is its rating. Click a card to find it on the map.' },
   { el: () => Tour.exampleCard(), wait: true, text: '<b>4. Check the record.</b> This is Samara. The National Register lists it under the names of its first owners, the Christians. SHAARD opens the official state record. Street View shows the place today. Tick the box in the corner when you have reviewed it.' },
   { el: '#filter-pills', wait: true, text: '<b>5. Filter.</b> Click a category to hide it or show it again, in the list and on the map.' },
   { el: ['.extent-control', '#pick-sv-btn'], text: '<b>6. Move around the map.</b> Go back to all of Indiana, or to the last view. Click 🧍, then any spot on the map, to open Street View there.' },
-  { el: ['#live-layers-list-dhpa', '#live-layers-list-indot'], text: '<b>7. Add more layers (optional).</b> These show state data for the whole map. For example, NR Districts shows the boundary of every listed district.' },
+  { el: ['#live-layers-list-dhpa', '#live-layers-list-indot'], text: '<b>7. Add more layers (optional).</b> These show state data for the whole map. Turn on the APE layer and click an APE to search only inside it.' },
   { el: '#export-list-btn', text: '<b>8. Export the list.</b> Choose the properties you need and copy the list into your letter. Always check the facts against the official record first.' }
 ];
 
