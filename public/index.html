@@ -233,6 +233,12 @@
   .modal-footer-actions { display: flex; justify-content: space-between; align-items: center; margin-top: 8px; }
   .export-count { font-size: 0.82em; color: var(--text-muted); font-weight: 600; }
 
+  /* ‹ 1 / 2 › under a map popup when several areas overlap at the clicked point. At the
+     bottom and centered, because that edge stays put when the page height changes. */
+  .popup-pager { display: flex; justify-content: center; align-items: center; gap: 10px; margin-top: 8px; font-size: 12px; color: var(--text-muted); }
+  .popup-pager button { width: 26px; height: 24px; padding: 0; border: 1px solid var(--border); border-radius: 5px; background: white; font-size: 16px; line-height: 1; cursor: pointer; }
+  .popup-pager button:hover { background: #f0f0f0; }
+
   /* Home / Previous / Next Extent control — sits below Leaflet's own zoom
      buttons in the same corner; .leaflet-bar a already supplies the base
      26x26 button look, this just sizes the emoji/glyphs and adds a disabled state. */
@@ -1251,7 +1257,7 @@ imageryLayer.addTo(map); // default basemap: current imagery + street labels
           liveLayers[key] = L.esri.featureLayer({
             url: def.url,
             style: () => ({ color: '#333', fillColor: '#9af0e9', fillOpacity: 0.5, weight: 1.5 })
-          }).bindPopup(l => `<b>NR District:</b> ${Utility.escapeHtml(Utility.getDistrictName(l.feature.properties))}`);
+          }).bindPopup(Markers.createAreaPopup);
           return;
         }
         // INDOT CRO Survey boundary layers — transparent fill + colored outline, matches
@@ -1259,7 +1265,7 @@ imageryLayer.addTo(map); // default basemap: current imagery + street labels
         liveLayers[key] = L.esri.featureLayer({
           url: def.url,
           style: () => ({ color: def.color, fillOpacity: 0, weight: 3 })
-        }).bindPopup(l => Markers.createIndotPopup(l, key));
+        }).bindPopup(Markers.createAreaPopup);
         return;
       }
 
@@ -2086,8 +2092,10 @@ const Buffer = {
   drawDistrictBoundary(f, row) {
     const baseStyle = { color: '#333', fillColor: '#9af0e9', fillOpacity: 0.3, weight: 1.5 };
     const boundary = L.geoJSON(f, { interactive: true, style: baseStyle })
-      .bindPopup(`<div style="font-size:13px;"><strong>${Utility.escapeHtml(row.shaard)}</strong><br>${Utility.escapeHtml(row.name)}<br><br><div class="check-btn-group"><button class="check-btn" style="padding:4px 8px; font-size:11px;" onclick="Utility.openShaardTab('${Utility.getShaardUrl(row.shaard)}')">SHAARD</button></div></div>`)
+      .bindPopup(Markers.createAreaPopup)
       .addTo(districtLayer);
+    boundary.areaShaard = row.shaard;
+    boundary.areaHtml = `<div style="font-size:13px;"><strong>${Utility.escapeHtml(row.shaard)}</strong><br>${Utility.escapeHtml(row.name)}<br><br><div class="check-btn-group"><button class="check-btn" style="padding:4px 8px; font-size:11px;" onclick="Utility.openShaardTab('${Utility.getShaardUrl(row.shaard)}')">SHAARD</button></div></div>`;
     boundary.on('click', () => {
       Markers.select(row.shaard);
       const el = rowRegistry[row.shaard];
@@ -2580,6 +2588,59 @@ createCustomIcon(shaard, category, inDist, type, confirmedDupTag) {
     const props = layer.feature.properties;
     const def = LAYER_DEFS[layerKey];
     return `<div style="font-size:13px;"><strong>${def.label}</strong><br>${Utility.formatInfoRows(this.getIndotFieldRows(layerKey, props))}</div>`;
+  },
+
+  // Popup for every area on the map (NR Districts, APE and the other INDOT
+  // boundaries). Areas overlap, but a click only reaches the top one — so this finds
+  // every visible area under the clicked point, the clicked one first, and pages
+  // through them with arrows. Leaflet calls it as a method of the popup, whose
+  // position is already set by then.
+  createAreaPopup(source) {
+    const latlng = this.getLatLng();
+    const { lat, lng } = latlng;
+    const hits = [];
+    const add = (layer, html) => {
+      // The clicked one always counts, even if the click was on the outer edge of its line.
+      const clicked = layer === source;
+      if (!clicked && !(layer.feature && Utility.pointInGeoJSON(lng, lat, layer.feature.geometry))) return false;
+      if (clicked) hits.unshift(html()); else hits.push(html());
+      return true;
+    };
+
+    const shownDistricts = new Set();
+    districtLayer.eachLayer(boundary => boundary.eachLayer(l => {
+      if (add(l, () => boundary.areaHtml)) shownDistricts.add(boundary.areaShaard);
+    }));
+    Object.keys(liveLayers).forEach(key => {
+      if (LAYER_DEFS[key].points || !map.hasLayer(liveLayers[key])) return;
+      liveLayers[key].eachFeature(l => {
+        if (key !== 'nrDistricts') { add(l, () => Markers.createIndotPopup(l, key)); return; }
+        const props = l.feature.properties;
+        // Same district already listed from the search results, with its SHAARD button.
+        if (shownDistricts.has(props.shaard_id || props.SHAARD_ID)) return;
+        add(l, () => `<div style="font-size:13px;"><b>NR District:</b> ${Utility.escapeHtml(Utility.getDistrictName(props))}</div>`);
+      });
+    });
+
+    // Turning a page redraws this same popup; a new click starts again at page 1.
+    if (this.areaLatLng !== latlng || this.areaSource !== source) this.areaPage = 0;
+    this.areaLatLng = latlng;
+    this.areaSource = source;
+    const page = Math.min(this.areaPage, hits.length - 1);
+    if (hits.length < 2) return hits[0] || '';
+
+    const el = L.DomUtil.create('div');
+    el.innerHTML = `${hits[page]}<div class="popup-pager"><button title="Previous">‹</button><span>${page + 1} / ${hits.length}</span><button title="Next">›</button></div>`;
+    const turn = step => () => {
+      this.areaPage = (page + step + hits.length) % hits.length;
+      // After this click is done: redrawing removes the button, and Leaflet would then
+      // take the click as one on the map and close the popup.
+      setTimeout(() => this.update());
+    };
+    const [prev, next] = el.querySelectorAll('.popup-pager button');
+    prev.onclick = turn(-1);
+    next.onclick = turn(1);
+    return el;
   },
 
   // Polygon-backed records (NR Districts, INDOT boundaries) are registered in
