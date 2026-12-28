@@ -1273,6 +1273,8 @@ imageryLayer.addTo(map); // default basemap: current imagery + street labels
         url: def.url,
         pointToLayer: (geojson, latlng) => L.marker(latlng, { icon: Markers.createLiveIcon(geojson, key) })
       }).bindPopup(l => Markers.createLivePopup(l, def.label, key));
+      // Features arrive after the checkbox or map move that asked for them.
+      liveLayers[key].on('load', () => Filters.updateAvailable());
     });
   }
 };
