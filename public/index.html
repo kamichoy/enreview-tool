@@ -204,6 +204,18 @@
   .dup-link-form-actions { display: flex; gap: 6px; }
 
   /* Export modal */
+  /* "Try an example" tour. The spot is a see-through box over the step's control whose
+     huge shadow grays out the rest; it lets clicks through, so the page still works. */
+  #tour-start-btn { width: auto; margin: 0 0 0 auto; padding: 4px 12px; align-self: center; font-size: 0.8em; }
+  .tour-link { background: none; border: none; padding: 0; font: inherit; color: var(--primary); text-decoration: underline; cursor: pointer; }
+  .tour-spot { position: fixed; z-index: 1900; pointer-events: none; border-radius: 8px; outline: 3px solid var(--accent-purple); box-shadow: 0 0 0 200vmax rgba(20,20,20,0.5); transition: left .25s, top .25s, width .25s, height .25s; }
+  .tour-box { position: fixed; z-index: 1901; width: 310px; max-width: calc(100vw - 32px); background: var(--text); color: white; border-radius: 8px; padding: 12px 14px; font-size: 13px; line-height: 1.45; box-shadow: 0 8px 24px rgba(0,0,0,0.3); }
+  .tour-nav { display: flex; align-items: center; gap: 8px; margin-top: 10px; }
+  .tour-nav span { margin-right: auto; font-size: 12px; opacity: 0.75; }
+  .tour-nav button { padding: 5px 12px; border: 1px solid rgba(255,255,255,0.5); border-radius: 5px; background: none; color: white; font-size: 12px; font-weight: 600; cursor: pointer; }
+  .tour-nav button.primary { background: white; color: var(--text); }
+  .tour-nav button:disabled { opacity: 0.5; cursor: default; }
+
   .modal-backdrop { position: fixed; inset: 0; background: rgba(0,0,0,0.45); z-index: 2000; display: flex; align-items: center; justify-content: center; }
   .modal-panel { background: white; width: min(720px, 92vw); max-height: 88vh; border-radius: 10px; display: flex; flex-direction: column; box-shadow: 0 10px 40px rgba(0,0,0,0.3); }
   .modal-header { display: flex; justify-content: space-between; align-items: center; padding: 14px 18px; border-bottom: 1px solid var(--border); }
@@ -292,6 +304,7 @@
   <!-- Top Bar -->
   <div class="top-bar">
     <h1>EnReview Tool</h1>
+    <button class="btn btn-purple-outline" id="tour-start-btn" onclick="Tour.start()">▶ Try an example</button>
   </div>
 
   <!-- Workspace -->
@@ -447,6 +460,7 @@
         <div class="empty-state">
           <h3>Ready for Analysis</h3>
           <p>Pin a <b>location</b> on the map to begin.</p>
+          <p>First time here? <button class="tour-link" onclick="Tour.start()">Try an example</button></p>
         </div>
       </div>
     </div>
@@ -462,6 +476,13 @@
     Built by Kami Cai · <a href="https://kami-cai.com" target="_blank" rel="noopener">kami-cai.com</a> ·
     <a href="https://github.com/kamichoy/enreview-tool" target="_blank" rel="noopener">GitHub</a>
   </footer>
+</div>
+
+<!-- ============ EXAMPLE TOUR ============ -->
+<div id="tour-spot" class="tour-spot" style="display:none;"></div>
+<div id="tour-box" class="tour-box" role="dialog" aria-live="polite" style="display:none;">
+  <div id="tour-text"></div>
+  <div id="tour-nav" class="tour-nav"></div>
 </div>
 
 <!-- ============ EXPORT MODAL ============ -->
@@ -3702,6 +3723,169 @@ const PanelResizer = {
     window.addEventListener('touchend', end);
   }
 };
+
+// =====================================================================
+// TOUR — "Try an example": runs a real search around Samara (Frank Lloyd Wright,
+// West Lafayette) and points at the real controls, one short step at a time.
+// =====================================================================
+const TOUR_EXAMPLE = { address: '1301 Woodland Ave, West Lafayette', latlng: [40.43856, -86.91656], distance: '0.25', unit: 'Miles', name: /samara|christian/i };
+const TOUR_STEPS = [
+  { el: '.search-row', text: '<b>1. Find the place.</b> Type an address, coordinates, or a survey ID. This example is Samara, a Frank Lloyd Wright house in West Lafayette.' },
+  { el: ['#use-search-pin-btn', '.radius-row'], text: '<b>2. Set the search area.</b> Use Search Result puts the address in the center. The radius here is 0.25 mile. The buttons below are other ways to set the area, such as one parcel or a box.' },
+  { el: '#dashboard', wait: true, text: '<b>3. Read the results.</b> Each card is a historic property in the area. The colored label is its rating. Click a card to find it on the map.' },
+  { el: () => Tour.exampleCard(), wait: true, text: '<b>4. Check the record.</b> SHAARD opens the official state record. Street View shows the place today. Tick the box in the corner when you have reviewed it.' },
+  { el: '#filter-pills', wait: true, text: '<b>5. Filter.</b> Click a category to hide it or show it again, in the list and on the map.' },
+  { el: ['.extent-control', '#pick-sv-btn'], text: '<b>6. Move around the map.</b> Go back to all of Indiana, or to the last view. Click 🧍, then any spot on the map, to open Street View there.' },
+  { el: ['#live-layers-list-dhpa', '#live-layers-list-indot'], text: '<b>7. Add more layers (optional).</b> These show state data for the whole map. Turn on the APE layer and click an APE to search only inside it.' },
+  { el: '#export-list-btn', text: '<b>8. Export the list.</b> Choose the properties you need and copy the list into your letter. Always check the facts against the official record first.' }
+];
+
+const Tour = {
+  at: -1,          // current step, -1 when closed
+  before: null,    // the person's own search, put back when the example is cleared
+  timer: null,
+  loading: () => document.getElementById('summary-results').innerText === '…',
+
+  start() {
+    if (this.at !== -1 || this.before) return;
+    Buffer.exitModes();
+    const distEl = document.getElementById('buffer-distance'), unitEl = document.getElementById('buffer-unit');
+    this.before = {
+      has: Buffer.hasBuffer(), mode: currentBufferMode, sketch: currentBufferSketch, geometry: currentBufferGeometry,
+      center: currentBufferCenter, label: currentBufferLabel, distance: distEl.value, unit: unitEl.value,
+      search: document.getElementById('search-input').value, status: document.getElementById('buffer-status').innerText,
+      mapCenter: map.getCenter(), zoom: map.getZoom(),
+      reviewed: new Set(globalTableData.filter(d => d.reviewed).map(d => d.shaard))
+    };
+    Buffer.clear();
+    document.getElementById('search-input').value = TOUR_EXAMPLE.address;
+    distEl.value = TOUR_EXAMPLE.distance;
+    unitEl.value = TOUR_EXAMPLE.unit;
+    Buffer.setSearchPin(TOUR_EXAMPLE.latlng);
+    this.show(0);
+  },
+
+  exampleCard() {
+    const hits = globalTableData.filter(d => TOUR_EXAMPLE.name.test(d.name));
+    const d = hits.find(x => x.cat === 'listed') || hits[0] || globalTableData[0];
+    return (d && rowRegistry[d.shaard]) || document.getElementById('dashboard');
+  },
+
+  els(step) {
+    if (typeof step.el === 'function') return [step.el()];
+    return [].concat(step.el).map(sel => document.querySelector(sel)).filter(Boolean);
+  },
+
+  show(i) {
+    this.at = i;
+    // Leaving step 2 runs the search, unless the person already clicked the button.
+    if (i === 2 && searchPinLatLng) Buffer.useSearchPin();
+    const step = TOUR_STEPS[i];
+    const waiting = !!step.wait && this.loading();
+    const empty = step.wait && !waiting && !globalTableData.length;
+    document.getElementById('tour-text').innerHTML = step.text
+      + (waiting ? '<br><i>Searching the state servers…</i>' : '')
+      + (empty ? '<br><i>No results came back. The state servers may be down. Try again later.</i>' : '');
+    const last = i === TOUR_STEPS.length - 1;
+    this.nav(`${i + 1} of ${TOUR_STEPS.length}`, [
+      ['Close', () => this.ask()],
+      ...(i ? [['Back', () => this.show(i - 1)]] : []),
+      [last ? 'Done' : 'Next', () => (last ? this.ask() : this.show(i + 1)), waiting]
+    ]);
+    const first = this.els(step)[0];
+    if (first) first.scrollIntoView({ block: first.offsetHeight > innerHeight / 2 ? 'start' : 'center' });
+    this.place();
+    // Results arrive, lists grow, and people scroll — keep pointing at the right spot.
+    clearInterval(this.timer);
+    this.timer = setInterval(() => {
+      if (waiting && !this.loading()) this.show(i); else this.place();
+    }, 200);
+  },
+
+  nav(label, buttons) {
+    const nav = document.getElementById('tour-nav');
+    nav.innerHTML = `<span>${label}</span>`;
+    buttons.forEach(([text, onclick, disabled], i) => {
+      const b = nav.appendChild(document.createElement('button'));
+      b.textContent = text;
+      b.onclick = onclick;
+      b.disabled = !!disabled;
+      if (i === buttons.length - 1) b.className = 'primary';
+    });
+  },
+
+  // Lights up the step's controls (only the part that isn't scrolled out of its panel)
+  // and puts the text beside them, or below / above when there is no room.
+  place() {
+    const spot = document.getElementById('tour-spot'), box = document.getElementById('tour-box');
+    spot.style.display = box.style.display = 'block';
+    const rects = (this.at >= 0 ? this.els(TOUR_STEPS[this.at]) : []).map(el => {
+      let { left, top, right, bottom } = el.getBoundingClientRect();
+      const panel = el.closest('.sidebar, .results-list');
+      if (panel) { const p = panel.getBoundingClientRect(); top = Math.max(top, p.top); bottom = Math.min(bottom, p.bottom); }
+      return { left, top, right, bottom };
+    }).filter(r => r.right - r.left > 2 && r.bottom - r.top > 2);
+    const w = box.offsetWidth, h = box.offsetHeight, gap = 16;
+    const clamp = (v, max) => Math.max(gap, Math.min(v, max - gap));
+    if (!rects.length) {   // nothing to point at: gray out everything, text in the middle
+      Object.assign(spot.style, { left: '50%', top: '50%', width: '0', height: '0', outlineWidth: '0' });
+      Object.assign(box.style, { left: (innerWidth - w) / 2 + 'px', top: (innerHeight - h) / 2 + 'px' });
+      return;
+    }
+    const left = Math.min(...rects.map(r => r.left)) - 6, top = Math.min(...rects.map(r => r.top)) - 6;
+    const right = Math.max(...rects.map(r => r.right)) + 6, bottom = Math.max(...rects.map(r => r.bottom)) + 6;
+    Object.assign(spot.style, { left: left + 'px', top: top + 'px', width: right - left + 'px', height: bottom - top + 'px', outlineWidth: '' });
+    let x, y = clamp(top, innerHeight - h);
+    if (right + gap + w + gap < innerWidth) x = right + gap;
+    else if (left - gap - w > gap) x = left - gap - w;
+    else { x = clamp(left, innerWidth - w); y = bottom + gap + h < innerHeight ? bottom + gap : clamp(top - gap - h, innerHeight - h); }
+    Object.assign(box.style, { left: x + 'px', top: y + 'px' });
+  },
+
+  ask() {
+    clearInterval(this.timer);
+    this.at = -2;
+    document.getElementById('tour-text').innerHTML = '<b>Done with the example?</b> '
+      + (this.before.has ? 'Clear it to go back to the search you had before.' : 'Clear it to start your own search.');
+    this.nav('', [['Keep these results', () => this.close()], ['Clear the example', () => this.restore()]]);
+    this.place();
+  },
+
+  close() {
+    clearInterval(this.timer);
+    this.at = -1;
+    this.before = null;
+    document.getElementById('tour-spot').style.display = document.getElementById('tour-box').style.display = 'none';
+  },
+
+  async restore() {
+    const b = this.before;
+    this.close();
+    // A search still running would write its results over the cleared page.
+    for (let i = 0; i < 100 && this.loading(); i++) await new Promise(done => setTimeout(done, 200));
+    Buffer.clear();
+    document.getElementById('buffer-distance').value = b.distance;
+    document.getElementById('buffer-unit').value = b.unit;
+    document.getElementById('search-input').value = b.search;
+    if (b.has) {
+      currentBufferMode = b.mode; currentBufferSketch = b.sketch; currentBufferGeometry = b.geometry;
+      currentBufferCenter = b.center; currentBufferLabel = b.label;
+      document.getElementById('buffer-status').innerText = b.status;
+      if (b.center) PlaceLookup.show(b.center);
+      const fetched = Buffer.fetch();
+      map.setView(b.mapCenter, b.zoom);
+      await fetched;
+      globalTableData.forEach(d => { if (b.reviewed.has(d.shaard)) d.reviewed = true; });
+      Table.render();
+    } else {
+      map.setView(b.mapCenter, b.zoom);
+    }
+  }
+};
+document.addEventListener('keydown', e => {
+  if (e.key !== 'Escape' || Tour.at === -1) return;
+  if (Tour.at === -2) Tour.close(); else Tour.ask();
+});
 </script>
 </body>
 </html>

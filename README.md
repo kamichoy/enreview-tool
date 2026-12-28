@@ -12,6 +12,8 @@ A single-file web app for reviewing historic properties (buildings, bridges, cem
 
 **Easiest:** just open **[enreviewtool.pages.dev](https://enreviewtool.pages.dev/)** in a browser. Nothing to install.
 
+**New here?** Click **▶ Try an example** at the top right. It runs a real search around Samara, a Frank Lloyd Wright house in West Lafayette, and walks through the tool in 8 short steps. At the end you can keep the results or clear them and go back to the search you had before.
+
 Or run it locally:
 
 1. Open `public/index.html` by double-clicking it (or right-click → Open with → your browser). No installation needed.
