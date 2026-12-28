@@ -36,15 +36,16 @@ Type an address, lat/lon, or an ID and press Enter or click 🔍. While you type
 | `DES:#######` | INDOT project by DES number |
 
 ### 2. Buffer Tool
-This sets the area you're reviewing. Six ways to set it:
+This sets the area you're reviewing. Seven ways to set it:
 - **Use Search Result** — center on whatever you just searched for
 - **Pin on Map** — click a point on the map
 - **Draw Polygon** — click multiple points to trace an area of potential effect
 - **Pick Parcel** — for "is there anything on this one property?" Light yellow parcel lines appear (zoom to 16+ to see them); click inside a parcel and the area becomes exactly that parcel's boundary. Parcels come from the statewide parcel layer published by the Indiana Geographic Information Office (county data, updated yearly), so a recent lot split or merge may not show yet.
 - **Draw Box** — press, drag, and release on the map, like cropping a screenshot. The box is the area. (Map panning is paused while this mode is on.)
 - **Capture Map Extent** — use whatever's currently on screen as the area, no radius needed. Pan/zoom to the area you care about, click the button, and the results are queried directly against that view.
+- **Search This APE** — turn on the Area of Potential Effect Live Layer, click an APE on the map, and use the button in its popup. The area becomes exactly that APE's boundary.
 
-For the first three, set a radius (Feet / Meters / Miles) — Pick Parcel, Draw Box, and Capture Map Extent skip this since the shape itself is the area.
+For the first three, set a radius (Feet / Meters / Miles) — Pick Parcel, Draw Box, Capture Map Extent, and Search This APE skip this since the shape itself is the area.
 
 For a single location (Use Search Result, Pin on Map, or Pick Parcel), the summary box also shows the **City**, **Township**, and **County** at that spot, looked up from IGIO's statewide municipal and township boundary layers. City reads "Unincorporated" outside any city or town. A **Street View** button in the same box opens Google Street View at the point you clicked, so for a parcel, click near the road side you want to see. Polygons, boxes, and captured map views can cross several, so they don't get one. Everything in the Results panel and the map's colored dots is filtered to this buffer. **Clear Filter** resets it.
 

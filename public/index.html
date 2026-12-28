@@ -626,7 +626,7 @@ let isBoxMode = false;
 let isStreetViewMode = false;
 let streetViewPrevStatus = '';            // status line to put back when Pick Street View ends
 let boxDrawStart = null;                  // L.LatLng where the current box drag began, null when not dragging
-let currentBufferLabel = '';              // what the fixed area is ('Captured Map View', 'Parcel …', 'Drawn Box') — extent mode only
+let currentBufferLabel = '';              // what the fixed area is ('Captured Map View', 'Parcel …', 'Drawn Box', 'APE …') — extent mode only
 let searchSuggestTimer = null;            // debounce handle for the address-suggestion dropdown
 let searchSuggestToken = 0;               // bumps on every request/hide, so a slow answer for old text is dropped
 let searchSuggestions = [];               // State Geocoder suggestions currently shown in the dropdown
@@ -1641,8 +1641,8 @@ const Buffer = {
     document.getElementById('map').classList.remove('crosshair-cursor-enabled');
   },
 
-  // A fixed area with no radius — the captured map view, a picked parcel, or a
-  // drawn box. All three query exactly the shape given (extent mode).
+  // A fixed area with no radius — the captured map view, a picked parcel, a
+  // drawn box, or an INDOT APE. All of them query exactly the shape given (extent mode).
   async setFixedArea(geometry, label, status) {
     currentBufferMode = 'extent';
     currentBufferSketch = null;
@@ -1652,6 +1652,18 @@ const Buffer = {
     PlaceLookup.reset();
     document.getElementById('buffer-status').innerText = status;
     await this.fetch();
+  },
+
+  // "Search This APE" in an APE's popup — the search area is exactly that APE.
+  useApe(id) {
+    const layer = liveLayers.ape.getFeature(id);
+    if (!layer) return;
+    this.exitModes();
+    map.closePopup();
+    const des = layer.feature.properties.DES_NO;
+    const label = des ? `APE (DES ${des})` : 'APE';
+    map.fitBounds(layer.getBounds(), { padding: [30, 30] });  // it can run well past the current view
+    this.setFixedArea(turf.feature(layer.feature.geometry), label, `Search area set: ${label}.`);
   },
 
   bboxRing(west, south, east, north) {
@@ -2589,7 +2601,9 @@ createCustomIcon(shaard, category, inDist, type, confirmedDupTag) {
   createIndotPopup(layer, layerKey) {
     const props = layer.feature.properties;
     const def = LAYER_DEFS[layerKey];
-    return `<div style="font-size:13px;"><strong>${def.label}</strong><br>${Utility.formatInfoRows(this.getIndotFieldRows(layerKey, props))}</div>`;
+    const useBtn = layerKey === 'ape'
+      ? `<button class="check-btn" style="padding:4px 8px; font-size:11px;" onclick="Buffer.useApe(${Number(layer.feature.id)})">Search This APE</button>` : '';
+    return `<div style="font-size:13px;"><strong>${def.label}</strong><br>${Utility.formatInfoRows(this.getIndotFieldRows(layerKey, props))}${useBtn}</div>`;
   },
 
   // Popup for every area on the map (NR Districts, APE and the other INDOT
