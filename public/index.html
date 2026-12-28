@@ -3401,7 +3401,7 @@ updateAvailable() {
     const def = LAYER_DEFS[key];
     if (!def.points) return;
     if (!map.hasLayer(liveLayers[key])) return;
-    liveLayers[key].eachLayer(l => {
+    liveLayers[key].eachFeature(l => {
       if (!l.feature || !l.getLatLng) return;
       if (!bounds.contains(l.getLatLng())) return;
       const props = l.feature.properties;
