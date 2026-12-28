@@ -3728,12 +3728,12 @@ const PanelResizer = {
 // TOUR — "Try an example": runs a real search around Samara (Frank Lloyd Wright,
 // West Lafayette) and points at the real controls, one short step at a time.
 // =====================================================================
-const TOUR_EXAMPLE = { address: '1301 Woodland Ave, West Lafayette', latlng: [40.43856, -86.91656], distance: '0.25', unit: 'Miles', name: /samara|christian/i };
+const TOUR_EXAMPLE = { address: '1301 Woodland Ave, West Lafayette', latlng: [40.438605, -86.916595], distance: '0.25', unit: 'Miles', shaard: 'NR-1088' };
 const TOUR_STEPS = [
   { el: '.search-row', text: '<b>1. Find the place.</b> Type an address, coordinates, or a survey ID. This example is Samara, a Frank Lloyd Wright house in West Lafayette.' },
   { el: ['#use-search-pin-btn', '.radius-row'], text: '<b>2. Set the search area.</b> Use Search Result puts the address in the center. The radius here is 0.25 mile. The buttons below are other ways to set the area, such as one parcel or a box.' },
   { el: '#dashboard', wait: true, text: '<b>3. Read the results.</b> Each card is a historic property in the area. The colored label is its rating. Click a card to find it on the map.' },
-  { el: () => Tour.exampleCard(), wait: true, text: '<b>4. Check the record.</b> SHAARD opens the official state record. Street View shows the place today. Tick the box in the corner when you have reviewed it.' },
+  { el: () => Tour.exampleCard(), wait: true, text: '<b>4. Check the record.</b> This is Samara. The National Register lists it under the names of its first owners, the Christians. SHAARD opens the official state record. Street View shows the place today. Tick the box in the corner when you have reviewed it.' },
   { el: '#filter-pills', wait: true, text: '<b>5. Filter.</b> Click a category to hide it or show it again, in the list and on the map.' },
   { el: ['.extent-control', '#pick-sv-btn'], text: '<b>6. Move around the map.</b> Go back to all of Indiana, or to the last view. Click 🧍, then any spot on the map, to open Street View there.' },
   { el: ['#live-layers-list-dhpa', '#live-layers-list-indot'], text: '<b>7. Add more layers (optional).</b> These show state data for the whole map. Turn on the APE layer and click an APE to search only inside it.' },
@@ -3766,8 +3766,7 @@ const Tour = {
   },
 
   exampleCard() {
-    const hits = globalTableData.filter(d => TOUR_EXAMPLE.name.test(d.name));
-    const d = hits.find(x => x.cat === 'listed') || hits[0] || globalTableData[0];
+    const d = globalTableData.find(x => x.shaard === TOUR_EXAMPLE.shaard) || globalTableData[0];
     return (d && rowRegistry[d.shaard]) || document.getElementById('dashboard');
   },
 
