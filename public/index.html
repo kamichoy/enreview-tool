@@ -114,8 +114,10 @@
   .main-col { flex: 1; display: flex; flex-direction: column; min-width: 0; }
   #map { flex: 1; min-height: 0; background: #e5e3df; }
   .leaflet-container.crosshair-cursor-enabled { cursor: crosshair !important; }
-  /* Pick Street View — clicks go through dots and boundaries to the map itself */
-  .leaflet-container.sv-picking .leaflet-interactive { pointer-events: none !important; }
+  /* While any map-click mode is on, clicks go through dots and boundaries to the map
+     itself. Has to be set on the shapes: Leaflet's own CSS turns pointer events back
+     on for each one, so switching them off on the pane does nothing. */
+  .leaflet-container.crosshair-cursor-enabled .leaflet-interactive { pointer-events: none !important; }
 
   /* ---------------- RESULTS PANEL (right side, mirrors the sidebar) ---------------- */
   .results-resizer { width: 6px; flex: 0 0 6px; cursor: col-resize; background: transparent; position: relative; z-index: 10; }
@@ -1238,8 +1240,8 @@ imageryLayer.addTo(map); // default basemap: current imagery + street labels
 
   initLiveLayers() {
     // Note: Pin/Polygon placement clicks landing on these polygon layers are handled
-    // by making the overlay pane click-through during those modes (see
-    // Buffer.setOverlayInteractive) — not by anything here.
+    // by making every shape click-through during those modes (see the
+    // .crosshair-cursor-enabled CSS rule) — not by anything here.
     Object.keys(LAYER_DEFS).forEach(key => {
       const def = LAYER_DEFS[key];
       liveLayerState[key] = false;
@@ -1595,15 +1597,6 @@ const PlaceLookup = {
 // BUFFER
 // =====================================================================
 const Buffer = {
-  // While actively placing a pin/polygon vertex, make the vector-overlay pane
-  // click-through — this is the same technique bufferPane already uses (see
-  // initMap), applied here so no polygon layer (Live or drawn result) can ever
-  // swallow the click before it reaches the map's own click handler.
-  setOverlayInteractive(enabled) {
-    const pane = map.getPane('overlayPane');
-    if (pane) pane.style.pointerEvents = enabled ? '' : 'none';
-  },
-
   hasBuffer() {
     if (currentBufferMode === 'polygon') return !!currentBufferSketch;
     if (currentBufferMode === 'extent') return !!currentBufferGeometry;
@@ -1630,14 +1623,14 @@ const Buffer = {
     streetViewPrevStatus = midMode ? '' : statusEl.innerText;
     statusEl.innerText = 'Click a spot on the map to open Street View there.';
     document.getElementById('pick-sv-btn').classList.add('active');
-    document.getElementById('map').classList.add('crosshair-cursor-enabled', 'sv-picking');
+    document.getElementById('map').classList.add('crosshair-cursor-enabled');
   },
 
   cancelStreetViewMode() {
     isStreetViewMode = false;
     document.getElementById('buffer-status').innerText = streetViewPrevStatus;
     document.getElementById('pick-sv-btn').classList.remove('active');
-    document.getElementById('map').classList.remove('crosshair-cursor-enabled', 'sv-picking');
+    document.getElementById('map').classList.remove('crosshair-cursor-enabled');
   },
 
   // A fixed area with no radius — the captured map view, a picked parcel, or a
@@ -1675,7 +1668,6 @@ const Buffer = {
     if (isParcelMode) { this.cancelParcelMode(); return; }
     this.exitModes('parcel');
     isParcelMode = true;
-    this.setOverlayInteractive(false);
     parcelOutlineLayer.addTo(map);
     document.getElementById('pick-parcel-btn').classList.add('active');
     document.getElementById('map').classList.add('crosshair-cursor-enabled');
@@ -1686,7 +1678,6 @@ const Buffer = {
 
   cancelParcelMode() {
     isParcelMode = false;
-    this.setOverlayInteractive(true);
     if (map.hasLayer(parcelOutlineLayer)) map.removeLayer(parcelOutlineLayer);
     document.getElementById('pick-parcel-btn').classList.remove('active');
     document.getElementById('map').classList.remove('crosshair-cursor-enabled');
@@ -1722,7 +1713,6 @@ const Buffer = {
     this.exitModes('box');
     isBoxMode = true;
     map.dragging.disable();
-    this.setOverlayInteractive(false);
     document.getElementById('draw-box-btn').classList.add('active');
     document.getElementById('map').classList.add('crosshair-cursor-enabled');
     document.getElementById('buffer-status').innerText = 'Press and drag on the map to draw a box.';
@@ -1733,7 +1723,6 @@ const Buffer = {
     boxDrawStart = null;
     polygonPreviewLayer.clearLayers();
     map.dragging.enable();
-    this.setOverlayInteractive(true);
     document.getElementById('draw-box-btn').classList.remove('active');
     document.getElementById('map').classList.remove('crosshair-cursor-enabled');
   },
@@ -1768,7 +1757,6 @@ const Buffer = {
     isBufferPinMode = !isBufferPinMode;
     const btn = document.getElementById('set-location-btn');
     const mapEl = document.getElementById('map');
-    this.setOverlayInteractive(!isBufferPinMode);
     if (isBufferPinMode) {
       btn.classList.add('active'); mapEl.classList.add('crosshair-cursor-enabled');
       document.getElementById('buffer-status').innerText = 'Click on the map to set the APE center...';
@@ -1806,7 +1794,6 @@ const Buffer = {
     isPolygonMode = true;
     polygonPoints = [];
     polygonPreviewLayer.clearLayers();
-    this.setOverlayInteractive(false);
     const btn = document.getElementById('draw-polygon-btn');
     btn.classList.add('active'); btn.innerText = '✅ Finish Polygon (0)';
     document.getElementById('map').classList.add('crosshair-cursor-enabled');
@@ -1817,7 +1804,6 @@ const Buffer = {
     isPolygonMode = false;
     polygonPoints = [];
     polygonPreviewLayer.clearLayers();
-    this.setOverlayInteractive(true);
     const btn = document.getElementById('draw-polygon-btn');
     btn.classList.remove('active'); btn.innerText = '📐 Draw Polygon';
     document.getElementById('map').classList.remove('crosshair-cursor-enabled');
@@ -1838,7 +1824,6 @@ const Buffer = {
     }
     isPolygonMode = false;
     polygonPreviewLayer.clearLayers();
-    this.setOverlayInteractive(true);
     const btn = document.getElementById('draw-polygon-btn');
     btn.classList.remove('active'); btn.innerText = '📐 Draw Polygon';
     document.getElementById('map').classList.remove('crosshair-cursor-enabled');
